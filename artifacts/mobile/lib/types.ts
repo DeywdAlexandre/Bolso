@@ -155,6 +155,8 @@ export type Settings = {
   screenPrivacyEnabled?: boolean;
   /** Quando ativo, o Finn lê suas respostas em voz alta (TTS offline pt-BR). */
   finnVoiceEnabled?: boolean;
+  /** Chave Pix do usuário para incluir automaticamente nas cobranças de Empréstimos. */
+  pixKey?: string;
   /** Conta usada em lançamentos automáticos (fixos, empréstimos, veículos...) quando nenhuma é informada. */
   defaultAccountId?: string;
   /** Últimos valores escolhidos no formulário de lançamento (vêm pré-selecionados). */

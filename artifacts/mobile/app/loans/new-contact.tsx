@@ -14,8 +14,10 @@ import * as ImagePicker from "expo-image-picker";
 import { router, useLocalSearchParams } from "expo-router";
 import { Image, Alert } from "react-native";
 
+import { DeviceContactPickerModal } from "@/components/loans/DeviceContactPickerModal";
 import { useAppData } from "@/contexts/AppDataContext";
 import { useColors } from "@/hooks/useColors";
+import { showToast } from "@/lib/toast";
 
 export default function NewContactScreen() {
   const colors = useColors();
@@ -27,6 +29,7 @@ export default function NewContactScreen() {
   const [address, setAddress] = useState("");
   const [photo, setPhoto] = useState<string | undefined>(undefined);
   const [saving, setSaving] = useState(false);
+  const [contactPickerOpen, setContactPickerOpen] = useState(false);
 
   const editingContact = useMemo(() => (id ? loanContacts.find((c) => c.id === id) : null), [id, loanContacts]);
 
@@ -139,6 +142,25 @@ export default function NewContactScreen() {
         </View>
 
         <View style={styles.form}>
+          {Platform.OS !== "web" && (
+            <Pressable
+              onPress={() => setContactPickerOpen(true)}
+              style={({ pressed }) => [
+                styles.importBtn,
+                {
+                  backgroundColor: colors.primary + "16",
+                  borderColor: colors.primary + "44",
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <Feather name="book-open" size={18} color={colors.primary} />
+              <Text style={[styles.importBtnText, { color: colors.primary }]}>
+                Importar da agenda do celular
+              </Text>
+            </Pressable>
+          )}
+
           <View style={styles.inputGroup}>
             <Text style={[styles.label, { color: colors.mutedForeground }]}>Nome Completo</Text>
             <View style={[styles.inputBox, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -201,6 +223,16 @@ export default function NewContactScreen() {
           </Pressable>
         </View>
       </ScrollView>
+
+      <DeviceContactPickerModal
+        visible={contactPickerOpen}
+        onClose={() => setContactPickerOpen(false)}
+        onPick={(picked) => {
+          setName(picked.name);
+          if (picked.phone) setPhone(picked.phone);
+          showToast(`Contato "${picked.name}" preenchido!`);
+        }}
+      />
     </KeyboardAvoidingView>
   );
 }
@@ -268,6 +300,20 @@ const styles = StyleSheet.create({
   form: {
     paddingHorizontal: 20,
     gap: 24,
+  },
+  importBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  importBtnText: {
+    fontSize: 14,
+    fontFamily: "Inter_700Bold",
   },
   inputGroup: {
     gap: 8,

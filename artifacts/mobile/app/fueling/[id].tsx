@@ -27,6 +27,7 @@ import {
 } from "@/lib/fuelComparison";
 import { extractFuelReceipt } from "@/lib/fuelReceiptAi";
 import { FuelReceiptParseError } from "@/lib/fuelReceiptPrompt";
+import { detectCurrentPlaceName } from "@/lib/native/location";
 import { OpenRouterError } from "@/lib/openrouter";
 import { pickReceiptFile, promptReceiptSource } from "@/lib/receiptPicker";
 import { showToast } from "@/lib/toast";
@@ -154,6 +155,23 @@ export default function FuelingFormScreen() {
     editing ? !!editing.expenseTransactionId : true,
   );
   const [readingReceipt, setReadingReceipt] = useState(false);
+  const [detectingGps, setDetectingGps] = useState(false);
+
+  const handleDetectStation = async () => {
+    if (detectingGps) return;
+    setDetectingGps(true);
+    try {
+      const place = await detectCurrentPlaceName();
+      if (place) {
+        setStation(place);
+        showToast("Local preenchido via GPS!");
+      } else {
+        showToast("Não foi possível obter a localização. Verifique a permissão de GPS.", "info");
+      }
+    } finally {
+      setDetectingGps(false);
+    }
+  };
 
   const linkedTx = editing?.expenseTransactionId
     ? transactions.find((t) => t.id === editing.expenseTransactionId)
@@ -645,16 +663,39 @@ export default function FuelingFormScreen() {
         </Field>
 
         <Field label="Posto (opcional)">
-          <TextInput
-            value={station}
-            onChangeText={setStation}
-            placeholder="Ex: Shell Centro, Ipiranga..."
-            placeholderTextColor={colors.mutedForeground}
-            style={[
-              styles.input,
-              { backgroundColor: colors.card, color: colors.foreground, borderColor: colors.border },
-            ]}
-          />
+          <View style={styles.stationRow}>
+            <TextInput
+              value={station}
+              onChangeText={setStation}
+              placeholder="Ex: Shell Centro, Ipiranga..."
+              placeholderTextColor={colors.mutedForeground}
+              style={[
+                styles.input,
+                { flex: 1, backgroundColor: colors.card, color: colors.foreground, borderColor: colors.border },
+              ]}
+            />
+            {Platform.OS !== "web" && (
+              <Pressable
+                onPress={() => void handleDetectStation()}
+                disabled={detectingGps}
+                style={({ pressed }) => [
+                  styles.gpsBtn,
+                  {
+                    backgroundColor: colors.primary + "1A",
+                    borderColor: colors.primary + "44",
+                    opacity: pressed || detectingGps ? 0.65 : 1,
+                  },
+                ]}
+              >
+                {detectingGps ? (
+                  <ActivityIndicator size="small" color={colors.primary} />
+                ) : (
+                  <Feather name="map-pin" size={16} color={colors.primary} />
+                )}
+                <Text style={[styles.gpsBtnText, { color: colors.primary }]}>GPS</Text>
+              </Pressable>
+            )}
+          </View>
           {recentStations.length > 0 && (
             <ScrollView
               horizontal
@@ -823,6 +864,25 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderRadius: 12,
     borderWidth: 1,
+  },
+  stationRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  gpsBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  gpsBtnText: {
+    fontSize: 13,
+    fontFamily: "Inter_700Bold",
   },
   stationChip: {
     paddingHorizontal: 12,

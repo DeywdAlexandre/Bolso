@@ -4,13 +4,16 @@ import { Feather } from "@expo/vector-icons";
 
 import { AmountInput } from "@/components/AmountInput";
 import { CategoryPicker } from "@/components/CategoryPicker";
+import { CodeScannerModal } from "@/components/CodeScannerModal";
 import { useAppData } from "@/contexts/AppDataContext";
 import { useColors } from "@/hooks/useColors";
+import { parseScannedOrPastedCode, type ParsedCodeResult } from "@/lib/codeParser";
 import { formatDate, normalizeDateToNoonIso, todayIso } from "@/lib/format";
 import { AccountMethodFields } from "@/components/accounts/AccountMethodFields";
 import { InstallmentsField, totalFromInput, type InstallmentMode } from "@/components/accounts/InstallmentsField";
 import { useSettings } from "@/contexts/SettingsContext";
 import { preselectedAccountId } from "@/lib/accounts";
+import { readClipboardText } from "@/lib/native/clipboard";
 import { OpenRouterError } from "@/lib/openrouter";
 import { extractReceipt } from "@/lib/receiptAi";
 import { pickReceiptFile, promptReceiptSource } from "@/lib/receiptPicker";
@@ -71,8 +74,48 @@ export function TransactionForm({ initial, rememberLast, presetAccountId, submit
     rememberLast ? settings.lastPaymentMethod : initial?.paymentMethod,
   );
   const [readingReceipt, setReadingReceipt] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
 
   const filteredCats = useMemo(() => categories.filter((c) => c.type === type), [categories, type]);
+
+  const applyParsedCode = (parsed: ParsedCodeResult) => {
+    setType("expense");
+    if (categoryId) {
+      const current = categories.find((c) => c.id === categoryId);
+      if (current && current.type !== "expense") setCategoryId(null);
+    }
+    if (parsed.amount && parsed.amount > 0) {
+      setAmount(parsed.amount);
+    }
+    if (parsed.description) {
+      setDescription(parsed.description);
+    }
+    if (parsed.dueDate) {
+      setDate(normalizeDateToNoonIso(parsed.dueDate));
+    }
+    setPaymentMethod(parsed.paymentMethod);
+    const kindLabel =
+      parsed.kind === "pix" ? "Pix" : parsed.kind === "boleto" ? "Boleto" : "Cupom NFC-e";
+    showToast(
+      parsed.amount
+        ? `${kindLabel} preenchido! Confira os dados e toque em Salvar.`
+        : `${kindLabel} reconhecido! Informe o valor e toque em Salvar.`,
+    );
+  };
+
+  const handlePasteCode = async () => {
+    const text = await readClipboardText();
+    if (!text.trim()) {
+      showToast("Área de transferência vazia.", "info");
+      return;
+    }
+    const parsed = parseScannedOrPastedCode(text);
+    if (!parsed) {
+      showToast("Nenhum Pix Copia e Cola ou linha digitável de boleto reconhecido.", "info");
+      return;
+    }
+    applyParsedCode(parsed);
+  };
 
   const handleReadReceipt = () => {
     if (readingReceipt) return;
@@ -179,35 +222,74 @@ export function TransactionForm({ initial, rememberLast, presetAccountId, submit
       keyboardShouldPersistTaps="handled"
     >
       {rememberLast ? (
-        <Pressable
-          onPress={handleReadReceipt}
-          disabled={readingReceipt}
-          style={({ pressed }) => [
-            styles.receiptBtn,
-            {
-              backgroundColor: colors.card,
-              borderColor: colors.primary + "55",
-              opacity: pressed || readingReceipt ? 0.75 : 1,
-            },
-          ]}
-        >
-          <View style={[styles.receiptIcon, { backgroundColor: colors.primary + "1F" }]}>
-            {readingReceipt ? (
-              <ActivityIndicator size="small" color={colors.primary} />
-            ) : (
-              <Feather name="camera" size={16} color={colors.primary} />
+        <View style={{ gap: 10 }}>
+          <Pressable
+            onPress={handleReadReceipt}
+            disabled={readingReceipt}
+            style={({ pressed }) => [
+              styles.receiptBtn,
+              {
+                backgroundColor: colors.card,
+                borderColor: colors.primary + "55",
+                opacity: pressed || readingReceipt ? 0.75 : 1,
+              },
+            ]}
+          >
+            <View style={[styles.receiptIcon, { backgroundColor: colors.primary + "1F" }]}>
+              {readingReceipt ? (
+                <ActivityIndicator size="small" color={colors.primary} />
+              ) : (
+                <Feather name="camera" size={16} color={colors.primary} />
+              )}
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.receiptTitle, { color: colors.foreground }]}>
+                {readingReceipt ? "Lendo comprovante..." : "Ler comprovante (foto / PDF)"}
+              </Text>
+              <Text style={[styles.receiptHint, { color: colors.mutedForeground }]}>
+                Pix, cupom fiscal ou boleto — preenche os campos para você conferir
+              </Text>
+            </View>
+            <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
+          </Pressable>
+
+          <View style={styles.quickScanRow}>
+            {Platform.OS !== "web" && (
+              <Pressable
+                onPress={() => setScannerOpen(true)}
+                style={({ pressed }) => [
+                  styles.quickScanBtn,
+                  {
+                    backgroundColor: colors.card,
+                    borderColor: colors.border,
+                    opacity: pressed ? 0.75 : 1,
+                  },
+                ]}
+              >
+                <Feather name="maximize" size={15} color={colors.primary} />
+                <Text style={[styles.quickScanText, { color: colors.foreground }]}>
+                  Escanear QR / Boleto
+                </Text>
+              </Pressable>
             )}
+            <Pressable
+              onPress={() => void handlePasteCode()}
+              style={({ pressed }) => [
+                styles.quickScanBtn,
+                {
+                  backgroundColor: colors.card,
+                  borderColor: colors.border,
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <Feather name="clipboard" size={15} color={colors.primary} />
+              <Text style={[styles.quickScanText, { color: colors.foreground }]}>
+                Colar Pix / Boleto
+              </Text>
+            </Pressable>
           </View>
-          <View style={{ flex: 1 }}>
-            <Text style={[styles.receiptTitle, { color: colors.foreground }]}>
-              {readingReceipt ? "Lendo comprovante..." : "Ler comprovante (foto / PDF)"}
-            </Text>
-            <Text style={[styles.receiptHint, { color: colors.mutedForeground }]}>
-              Pix, cupom fiscal ou boleto — preenche os campos para você conferir
-            </Text>
-          </View>
-          <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
-        </Pressable>
+        </View>
       ) : null}
 
       <View style={[styles.toggle, { backgroundColor: colors.muted }]}>
@@ -355,6 +437,11 @@ export function TransactionForm({ initial, rememberLast, presetAccountId, submit
           <Text style={[styles.deleteText, { color: colors.destructive }]}>Excluir</Text>
         </Pressable>
       ) : null}
+      <CodeScannerModal
+        visible={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        onDetected={applyParsedCode}
+      />
     </ScrollView>
   );
 }
@@ -398,6 +485,25 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontFamily: "Inter_400Regular",
     marginTop: 2,
+  },
+  quickScanRow: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  quickScanBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 11,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  quickScanText: {
+    fontSize: 12.5,
+    fontFamily: "Inter_600SemiBold",
   },
   toggle: {
     flexDirection: "row",

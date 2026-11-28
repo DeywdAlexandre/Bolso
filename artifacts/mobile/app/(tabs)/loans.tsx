@@ -3,6 +3,7 @@ import {
   FlatList,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -14,11 +15,19 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { EmptyState } from "@/components/EmptyState";
 import { useColors } from "@/hooks/useColors";
-import { useLoansDashboard } from "@/hooks/useLoansDashboard";
+import { useLoansDashboard, type LoanContactFilter } from "@/hooks/useLoansDashboard";
 
 import { LoansStatsCard } from "@/components/loans/LoansStatsCard";
 import { LoansExpandedGrid } from "@/components/loans/LoansExpandedGrid";
 import { ContactItemCard } from "@/components/loans/ContactItemCard";
+
+const FILTER_OPTIONS: { key: LoanContactFilter; label: string }[] = [
+  { key: "all", label: "Todos" },
+  { key: "overdue", label: "Atrasados" },
+  { key: "to_receive", label: "Me devem" },
+  { key: "to_pay", label: "Eu devo" },
+  { key: "settled", label: "Quitados" },
+];
 
 export default function LoansDashboard() {
   const colors = useColors();
@@ -27,6 +36,9 @@ export default function LoansDashboard() {
   const {
     search,
     setSearch,
+    filter,
+    setFilter,
+    filterCounts,
     isExpanded,
     toggleExpand,
     stats,
@@ -95,16 +107,75 @@ export default function LoansDashboard() {
           </Pressable>
         </View>
 
+        <View style={styles.filtersWrap}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.filtersRow}
+          >
+            {FILTER_OPTIONS.map((opt) => {
+              const active = filter === opt.key;
+              const count = filterCounts[opt.key];
+              const isOverdueAlert = opt.key === "overdue" && count > 0;
+              const activeBg = isOverdueAlert ? colors.destructive : colors.primary;
+              const activeFg = isOverdueAlert ? "#FFFFFF" : colors.primaryForeground;
+              return (
+                <Pressable
+                  key={opt.key}
+                  onPress={() => setFilter(opt.key)}
+                  style={[
+                    styles.filterPill,
+                    {
+                      backgroundColor: active
+                        ? activeBg
+                        : isOverdueAlert
+                        ? colors.destructive + "1A"
+                        : colors.card,
+                      borderColor: active
+                        ? activeBg
+                        : isOverdueAlert
+                        ? colors.destructive + "55"
+                        : colors.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.filterPillText,
+                      {
+                        color: active
+                          ? activeFg
+                          : isOverdueAlert
+                          ? colors.destructive
+                          : colors.foreground,
+                      },
+                    ]}
+                  >
+                    {opt.label}
+                    {count > 0 ? ` (${count})` : ""}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+
         <FlatList
           data={filteredContacts}
-          keyExtractor={(item) => item.id}
-          renderItem={({ item }) => <ContactItemCard item={item} />}
+          keyExtractor={(item) => item.contact.id}
+          renderItem={({ item }) => (
+            <ContactItemCard item={item.contact} summary={item} />
+          )}
           contentContainerStyle={styles.list}
           ListEmptyComponent={
             <EmptyState
               icon="users"
-              title="Nenhuma pessoa"
-              description="Adicione contatos para gerenciar empréstimos."
+              title={filter === "all" ? "Nenhuma pessoa" : "Nenhum contato neste filtro"}
+              description={
+                filter === "all"
+                  ? "Adicione contatos para gerenciar empréstimos."
+                  : "Tente selecionar outro filtro ou limpe a busca."
+              }
             />
           }
         />
@@ -160,7 +231,24 @@ const styles = StyleSheet.create({
   searchRow: {
     flexDirection: "row",
     gap: 12,
-    marginBottom: 20,
+    marginBottom: 12,
+  },
+  filtersWrap: {
+    marginBottom: 14,
+  },
+  filtersRow: {
+    gap: 8,
+    paddingVertical: 2,
+  },
+  filterPill: {
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: 20,
+    borderWidth: 1,
+  },
+  filterPillText: {
+    fontSize: 12.5,
+    fontFamily: "Inter_600SemiBold",
   },
   searchBox: {
     flex: 1,

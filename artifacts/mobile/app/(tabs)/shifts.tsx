@@ -11,6 +11,7 @@ import { useColors } from "@/hooks/useColors";
 import { formatCurrency, formatDate, fromIsoDay, toIsoDay } from "@/lib/format";
 import { roundMoney } from "@/lib/money";
 import { buildMonthScheduleIcs, formatMonthScheduleText } from "@/lib/shiftExport";
+import { exportShiftsToDeviceCalendar } from "@/lib/native/calendarExport";
 import { findDuplicateShift, formatHours, monthInsights, monthStats, shiftHours } from "@/lib/shifts";
 import { summarizeShiftSwaps, summarizeUnpaidShifts } from "@/lib/shiftSwaps";
 import { showToast } from "@/lib/toast";
@@ -382,6 +383,29 @@ export default function ShiftsScreen() {
     }
   };
 
+  const syncMonthToDeviceCalendar = async () => {
+    try {
+      const res = await exportShiftsToDeviceCalendar(
+        shifts,
+        currentMonth.getFullYear(),
+        currentMonth.getMonth(),
+      );
+      if (res.created === 0 && res.skipped === 0) {
+        showToast("Nenhum plantão neste mês para sincronizar.", "info");
+      } else if (res.created === 0) {
+        showToast(`Todos os ${res.skipped} plantões já estavam na agenda (${res.calendarTitle}).`, "info");
+      } else {
+        const suffix = res.skipped > 0 ? ` (${res.skipped} já existiam)` : "";
+        showToast(`${res.created} plantão(ões) sincronizados em ${res.calendarTitle}!${suffix}`);
+      }
+    } catch (err) {
+      Alert.alert(
+        "Agenda do celular",
+        err instanceof Error ? err.message : "Não foi possível sincronizar com a agenda.",
+      );
+    }
+  };
+
   const handleShareMonth = () => {
     const monthLabel = `${MONTHS[currentMonth.getMonth()]} ${currentMonth.getFullYear()}`;
     if (Platform.OS === "web") {
@@ -390,10 +414,11 @@ export default function ShiftsScreen() {
     }
     Alert.alert(
       `Compartilhar ${monthLabel}`,
-      "Escolha o formato para enviar sua escala:",
+      "Escolha como deseja enviar ou sincronizar sua escala:",
       [
         { text: "Texto (WhatsApp)", onPress: () => void shareMonthText() },
-        { text: "Arquivo .ics (Agenda)", onPress: () => void shareMonthIcs() },
+        { text: "Agenda do Celular", onPress: () => void syncMonthToDeviceCalendar() },
+        { text: "Arquivo .ics", onPress: () => void shareMonthIcs() },
         ...(Platform.OS === "ios" ? [{ text: "Cancelar", style: "cancel" as const }] : []),
       ],
       { cancelable: true },

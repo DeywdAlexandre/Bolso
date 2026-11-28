@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Alert,
   Linking,
@@ -19,6 +19,7 @@ import { useSettingsForm } from "@/hooks/useSettingsForm";
 import { useSettings } from "@/contexts/SettingsContext";
 import { useAppData } from "@/contexts/AppDataContext";
 import { formatCurrency } from "@/lib/format";
+import { copyToClipboard } from "@/lib/native/clipboard";
 import { useBackup } from "@/hooks/useBackup";
 import { useInstall } from "@/hooks/useInstall";
 import { InstallInstructions } from "@/components/pwa/InstallInstructions";
@@ -55,6 +56,21 @@ export default function SettingsScreen() {
     handleClear,
     setBiometricsEnabled,
   } = useSettingsForm();
+
+  const [pixDraft, setPixDraft] = useState(settings.pixKey ?? "");
+  const [pixSaved, setPixSaved] = useState(false);
+
+  useEffect(() => {
+    setPixDraft(settings.pixKey ?? "");
+  }, [settings.pixKey]);
+
+  const savePixKey = async () => {
+    const trimmed = pixDraft.trim();
+    if (trimmed === (settings.pixKey ?? "")) return;
+    await updateSettings({ pixKey: trimmed || undefined });
+    setPixSaved(true);
+    setTimeout(() => setPixSaved(false), 1800);
+  };
 
   return (
     <>
@@ -98,6 +114,45 @@ export default function SettingsScreen() {
               ]}
             />
             {nameSaved ? <Text style={[styles.savedFlag, { color: colors.income, textAlign: "left", marginTop: 0 }]}>✓ Salvo</Text> : null}
+          </SettingsField>
+
+          <SettingsField label="Sua Chave Pix (para cobranças)">
+            <View
+              style={[
+                styles.inputRow,
+                { backgroundColor: colors.card, borderColor: colors.border },
+              ]}
+            >
+              <TextInput
+                value={pixDraft}
+                onChangeText={setPixDraft}
+                onBlur={() => void savePixKey()}
+                onSubmitEditing={() => void savePixKey()}
+                returnKeyType="done"
+                autoCapitalize="none"
+                autoCorrect={false}
+                placeholder="CPF, celular, e-mail ou chave aleatória"
+                placeholderTextColor={colors.mutedForeground}
+                style={[styles.inputInline, { color: colors.foreground }]}
+              />
+              {pixDraft.trim().length > 0 && (
+                <Pressable
+                  onPress={() => void copyToClipboard(pixDraft.trim(), "Chave Pix copiada!")}
+                  hitSlop={8}
+                  style={styles.eyeBtn}
+                >
+                  <Feather name="copy" size={17} color={colors.primary} />
+                </Pressable>
+              )}
+            </View>
+            <Text style={[styles.help, { color: colors.mutedForeground }]}>
+              Incluída automaticamente nas mensagens de cobrança de Empréstimos pelo WhatsApp.
+            </Text>
+            {pixSaved ? (
+              <Text style={[styles.savedFlag, { color: colors.income, textAlign: "left", marginTop: 0 }]}>
+                ✓ Chave Pix salva
+              </Text>
+            ) : null}
           </SettingsField>
         </SettingsSection>
 

@@ -6,11 +6,11 @@ import {
   useFonts,
 } from "@expo-google-fonts/inter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { router, Stack } from "expo-router";
+import { router, Stack, useRootNavigationState } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import * as Updates from "expo-updates";
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import { SafeAreaProvider } from "react-native-safe-area-context";
@@ -19,7 +19,13 @@ import { Platform } from "react-native";
 import { AuthGuard } from "@/components/AuthGuard";
 import { ShareIntentBridge } from "@/components/ShareIntentBridge";
 import { listenNotificationTaps } from "@/lib/notifications";
-import { setupQuickActions, type QuickActionId } from "@/lib/native/quickActions";
+import { registerBackgroundMaintenance } from "@/lib/native/backgroundSync";
+import {
+  getInitialQuickAction,
+  listenQuickActions,
+  registerQuickActions,
+  type QuickActionId,
+} from "@/lib/native/quickActions";
 import { applyScreenPrivacy } from "@/lib/native/screenPrivacy";
 import { registerServiceWorker } from "@/lib/pwa";
 import { migrateLegacyStorage } from "@/lib/storage";
@@ -41,13 +47,11 @@ const queryClient = new QueryClient();
 function RootLayoutNav() {
   const colors = useColors();
   const { open: openChat } = useChat();
+  const navState = useRootNavigationState();
+  const handledInitialActionRef = useRef(false);
 
-  // Tocar num aviso abre a tela do assunto (empréstimo, veículo, escalas...).
-  useEffect(() => listenNotificationTaps((route) => router.push(route as never)), []);
-
-  // Atalhos de toque longo no ícone do app (Android/iOS).
-  useEffect(() => {
-    const handleQuickAction = (id: QuickActionId) => {
+  const handleQuickAction = useCallback(
+    (id: QuickActionId) => {
       switch (id) {
         case "new-tx":
           router.push("/transaction/new" as never);
@@ -62,9 +66,29 @@ function RootLayoutNav() {
           router.push("/(tabs)/vehicles" as never);
           break;
       }
-    };
-    return setupQuickActions(handleQuickAction);
-  }, [openChat]);
+    },
+    [openChat],
+  );
+
+  // Tocar num aviso abre a tela do assunto (empréstimo, veículo, escalas...).
+  useEffect(() => listenNotificationTaps((route) => router.push(route as never)), []);
+
+  // Registra atalhos no ícone do app + rotina diária silenciosa em segundo plano.
+  useEffect(() => {
+    registerQuickActions();
+    void registerBackgroundMaintenance();
+    return listenQuickActions(handleQuickAction);
+  }, [handleQuickAction]);
+
+  // Atalho que abriu o app completamente fechado (cold start): só dispara após o router montar.
+  useEffect(() => {
+    if (!navState?.key || handledInitialActionRef.current) return;
+    const initialId = getInitialQuickAction();
+    if (!initialId) return;
+    handledInitialActionRef.current = true;
+    const timer = setTimeout(() => handleQuickAction(initialId), 200);
+    return () => clearTimeout(timer);
+  }, [navState?.key, handleQuickAction]);
   
   return (
     <Stack
