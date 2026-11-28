@@ -98,6 +98,8 @@ export type Recurring = {
   accountId?: string;
   paymentMethod?: PaymentMethod;
   isSubscription?: boolean;
+  /** Quando ativo, o lançamento é criado automaticamente ao abrir o app no dia do vencimento (ou depois). */
+  autoApply?: boolean;
   lastApplied?: string;
   createdAt: string;
   updatedAt?: string; // ISO

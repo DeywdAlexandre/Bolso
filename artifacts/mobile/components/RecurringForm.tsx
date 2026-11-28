@@ -19,6 +19,7 @@ type Initial = {
   dayOfMonth: number;
   active: boolean;
   isSubscription: boolean;
+  autoApply: boolean;
   accountId: string;
   paymentMethod: PaymentMethod;
 };
@@ -36,6 +37,7 @@ type Props = {
     dayOfMonth: number;
     active: boolean;
     isSubscription: boolean;
+    autoApply: boolean;
     accountId?: string;
     paymentMethod?: PaymentMethod;
   }) => Promise<void> | void;
@@ -54,6 +56,7 @@ export function RecurringForm({ initial, rememberLast, submitLabel, onSubmit, on
   const [dayOfMonth, setDayOfMonth] = useState<number>(initial?.dayOfMonth ?? new Date().getDate());
   const [active, setActive] = useState<boolean>(initial?.active ?? true);
   const [isSubscription, setIsSubscription] = useState<boolean>(initial?.isSubscription ?? false);
+  const [autoApply, setAutoApply] = useState<boolean>(initial?.autoApply ?? false);
   const [accountId, setAccountId] = useState<string | undefined>(
     rememberLast
       ? preselectedAccountId(accounts, settings.lastAccountId, settings.defaultAccountId)
@@ -88,6 +91,7 @@ export function RecurringForm({ initial, rememberLast, submitLabel, onSubmit, on
       dayOfMonth,
       active,
       isSubscription,
+      autoApply,
       accountId,
       paymentMethod: isCard ? "credit" : paymentMethod === "credit" ? undefined : paymentMethod,
     });
@@ -199,6 +203,29 @@ export function RecurringForm({ initial, rememberLast, submitLabel, onSubmit, on
             style={[
               styles.switchThumb,
               { backgroundColor: colors.background, transform: [{ translateX: active ? 22 : 2 }] },
+            ]}
+          />
+        </Pressable>
+      </View>
+
+      <View style={[styles.activeRow, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <View style={{ flex: 1 }}>
+          <Text style={[styles.activeTitle, { color: colors.foreground }]}>Lançar automaticamente</Text>
+          <Text style={[styles.activeSub, { color: colors.mutedForeground }]}>
+            Cria o lançamento sozinho ao abrir o app no dia do vencimento
+          </Text>
+        </View>
+        <Pressable
+          onPress={() => setAutoApply(!autoApply)}
+          style={[
+            styles.switchTrack,
+            { backgroundColor: autoApply ? colors.primary : colors.border },
+          ]}
+        >
+          <View
+            style={[
+              styles.switchThumb,
+              { backgroundColor: colors.background, transform: [{ translateX: autoApply ? 22 : 2 }] },
             ]}
           />
         </Pressable>

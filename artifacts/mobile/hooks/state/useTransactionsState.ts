@@ -1,7 +1,8 @@
-import { buildRecurringTransaction } from "@/lib/recurring";
+import { buildRecurringTransaction, findDueAutoRecurrings } from "@/lib/recurring";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { genId } from "@/lib/format";
 import { saveJson, STORAGE_KEYS, loadJson } from "@/lib/storage";
+import { showToast } from "@/lib/toast";
 import { DEFAULT_CATEGORIES } from "@/lib/categories";
 import type { Category, Recurring, Transaction } from "@/lib/types";
 
@@ -13,6 +14,7 @@ export function useTransactionsState({ defaultAccountId }: { defaultAccountId?: 
   const [categories, setCategories] = useState<Category[]>(DEFAULT_CATEGORIES);
   const recurringRef = useRef<Recurring[]>([]);
   recurringRef.current = recurring;
+  const autoAppliedRef = useRef(false);
 
   // Carregamento inicial do armazenamento local
   useEffect(() => {
@@ -37,6 +39,47 @@ export function useTransactionsState({ defaultAccountId }: { defaultAccountId?: 
       setReady(true);
     })();
   }, []);
+
+  // Aplica automaticamente os fixos marcados com `autoApply` cujo vencimento já chegou no mês
+  useEffect(() => {
+    if (!ready || autoAppliedRef.current) return;
+    autoAppliedRef.current = true;
+
+    const now = new Date();
+    const due = findDueAutoRecurrings(recurringRef.current, now);
+    if (due.length === 0) return;
+
+    const newTxs: Transaction[] = [];
+    const appliedMap = new Map<string, { appliedAt: string; updatedAt: string }>();
+
+    for (const r of due) {
+      const built = buildRecurringTransaction(r, now, defaultAccountId);
+      if (!built) continue;
+      newTxs.push(built.tx);
+      appliedMap.set(r.id, { appliedAt: built.appliedAt, updatedAt: built.tx.createdAt });
+    }
+    if (newTxs.length === 0) return;
+
+    const nextRec = recurringRef.current.map((item) => {
+      const info = appliedMap.get(item.id);
+      return info ? { ...item, lastApplied: info.appliedAt, updatedAt: info.updatedAt } : item;
+    });
+    recurringRef.current = nextRec;
+    setRecurring(nextRec);
+    setTransactions((prevTx) => {
+      const nextTx = [...newTxs, ...prevTx];
+      void saveJson(STORAGE_KEYS.transactions, nextTx);
+      return nextTx;
+    });
+    void saveJson(STORAGE_KEYS.recurring, nextRec);
+
+    showToast(
+      newTxs.length === 1
+        ? `Fixo lançado automaticamente: ${newTxs[0]!.description}`
+        : `${newTxs.length} fixos lançados automaticamente`,
+      "info",
+    );
+  }, [ready, defaultAccountId]);
 
   const addTransactionRaw = useCallback(async (tx: Transaction) => {
     const txWithUpdate = tx.updatedAt ? tx : { ...tx, updatedAt: tx.createdAt };
@@ -99,12 +142,13 @@ export function useTransactionsState({ defaultAccountId }: { defaultAccountId?: 
   }, []);
 
   const addRecurring = useCallback(
-    async (input: Omit<Recurring, "id" | "createdAt" | "active"> & { active?: boolean; isSubscription?: boolean }) => {
+    async (input: Omit<Recurring, "id" | "createdAt" | "active"> & { active?: boolean; isSubscription?: boolean; autoApply?: boolean }) => {
       const now = new Date().toISOString();
       const r: Recurring = {
         ...input,
         active: input.active ?? true,
         isSubscription: input.isSubscription ?? false,
+        autoApply: input.autoApply ?? false,
         id: genId(),
         createdAt: now,
         updatedAt: now,

@@ -13,9 +13,10 @@ type Props = {
   category: Category | undefined;
   onPress?: () => void;
   showDate?: boolean;
+  hideAmount?: boolean;
 };
 
-export function TransactionItem({ transaction, category, onPress, showDate = true }: Props) {
+export function TransactionItem({ transaction, category, onPress, showDate = true, hideAmount = false }: Props) {
   const colors = useColors();
   const { accounts } = useAppData();
   const account = transaction.accountId ? accounts.find((a) => a.id === transaction.accountId) : undefined;
@@ -63,7 +64,7 @@ export function TransactionItem({ transaction, category, onPress, showDate = tru
         </View>
       </View>
       <Text style={[styles.amount, { color: amountColor }]}>
-        {sign} {formatCurrency(transaction.amount)}
+        {hideAmount ? "••••••" : `${sign} ${formatCurrency(transaction.amount)}`}
       </Text>
     </Pressable>
   );

@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Modal,
   Platform,
@@ -19,14 +20,16 @@ import { useChat } from "@/contexts/ChatContext";
 import { useSettings } from "@/contexts/SettingsContext";
 import { useColors } from "@/hooks/useColors";
 import { useSpeechRecognition } from "@/hooks/useSpeechRecognition";
+import { pickReceiptFile, promptReceiptSource } from "@/lib/receiptPicker";
 import type { ChatMessage } from "@/lib/types";
 
 export function ChatSheet() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
-  const { messages, sending, isOpen, close, send, clear } = useChat();
+  const { messages, sending, isOpen, close, send, sendWithReceipt, clear } = useChat();
   const { apiKey } = useSettings();
   const [draft, setDraft] = useState("");
+  const [pickingReceipt, setPickingReceipt] = useState(false);
   const inputRef = useRef<TextInput>(null);
   const baseDraftRef = useRef("");
   const speech = useSpeechRecognition("pt-BR");
@@ -62,6 +65,33 @@ export function ChatSheet() {
     setDraft("");
     void send(text);
   }, [draft, sending, send]);
+
+  const handlePickReceipt = useCallback(() => {
+    if (sending || pickingReceipt) return;
+    if (!apiKey) {
+      Alert.alert(
+        "IA não configurada",
+        "Configure sua chave do OpenRouter em Ajustes para enviar comprovantes.",
+      );
+      return;
+    }
+    promptReceiptSource((source) => {
+      void (async () => {
+        setPickingReceipt(true);
+        try {
+          const file = await pickReceiptFile(source);
+          if (!file) return;
+          const caption = draft.trim();
+          if (caption) setDraft("");
+          await sendWithReceipt(file, caption || undefined);
+        } catch {
+          Alert.alert("Comprovante", "Não foi possível abrir o arquivo selecionado.");
+        } finally {
+          setPickingReceipt(false);
+        }
+      })();
+    });
+  }, [apiKey, draft, pickingReceipt, sendWithReceipt, sending]);
 
   const goSettings = useCallback(() => {
     close();
@@ -164,12 +194,28 @@ export function ChatSheet() {
             ]}
           >
             <View style={[styles.inputWrap, { backgroundColor: colors.muted }]}>
+              <Pressable
+                onPress={handlePickReceipt}
+                disabled={sending || pickingReceipt}
+                accessibilityLabel="Anexar comprovante"
+                style={({ pressed }) => [
+                  styles.attachBtn,
+                  { opacity: pressed || sending || pickingReceipt ? 0.55 : 1 },
+                ]}
+                hitSlop={6}
+              >
+                {pickingReceipt ? (
+                  <ActivityIndicator size="small" color={colors.mutedForeground} />
+                ) : (
+                  <Feather name="paperclip" size={18} color={colors.mutedForeground} />
+                )}
+              </Pressable>
               <TextInput
                 ref={inputRef}
                 value={draft}
                 onChangeText={setDraft}
                 placeholder={
-                  speech.listening ? "Ouvindo..." : "Pergunte ou registre um gasto..."
+                  speech.listening ? "Ouvindo..." : "Digite ou anexe um comprovante..."
                 }
                 placeholderTextColor={colors.mutedForeground}
                 style={[styles.input, { color: colors.foreground }]}
@@ -298,7 +344,7 @@ function ChatEmpty({
       <Text style={[styles.emptyTitle, { color: colors.foreground }]}>Como posso ajudar?</Text>
       <Text style={[styles.emptyDesc, { color: colors.mutedForeground }]}>
         {hasKey
-          ? "Registre gastos por conversa, pergunte sobre seus dados ou converse sobre qualquer assunto."
+          ? "Registre gastos por texto, voz ou anexando foto/PDF de um comprovante no clipe abaixo."
           : "Configure sua chave do OpenRouter para começar a conversar."}
       </Text>
       {!hasKey ? (
@@ -464,11 +510,18 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "flex-end",
     borderRadius: 24,
-    paddingLeft: 16,
+    paddingLeft: 6,
     paddingRight: 4,
     paddingVertical: 4,
-    gap: 8,
+    gap: 6,
     minHeight: 44,
+  },
+  attachBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
   },
   input: {
     flex: 1,

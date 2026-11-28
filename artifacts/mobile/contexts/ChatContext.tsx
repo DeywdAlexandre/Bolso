@@ -3,8 +3,11 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 import { useAppData } from "@/contexts/AppDataContext";
 import { useSettings } from "@/contexts/SettingsContext";
 import { AI_TOOLS, buildToolHandlers, SYSTEM_PROMPT, type ToolDeps } from "@/lib/aiTools";
-import { genId } from "@/lib/format";
+import { paymentMethodLabel } from "@/lib/accounts";
+import { formatCurrency, formatDate, genId } from "@/lib/format";
 import { chatCompletion, OpenRouterError } from "@/lib/openrouter";
+import { extractReceipt, type ReceiptFile } from "@/lib/receiptAi";
+import { ReceiptParseError } from "@/lib/receiptPrompt";
 import { loadJson, saveJson, STORAGE_KEYS } from "@/lib/storage";
 import type { ChatMessage, ToolCall } from "@/lib/types";
 
@@ -16,6 +19,7 @@ type ChatContextValue = {
   open: () => void;
   close: () => void;
   send: (text: string) => Promise<void>;
+  sendWithReceipt: (file: ReceiptFile, caption?: string) => Promise<void>;
   clear: () => Promise<void>;
 };
 
@@ -246,9 +250,143 @@ export function ChatProvider({ children }: { children: React.ReactNode }) {
     [apiKey, isOpen, messages, sending, settings.model],
   );
 
+  const sendWithReceipt = useCallback(
+    async (file: ReceiptFile, caption?: string) => {
+      if (sending) return;
+      const trimmed = caption?.trim() ?? "";
+      const userMsg: ChatMessage = {
+        id: genId(),
+        role: "user",
+        content: trimmed
+          ? `Comprovante (${file.filename}): ${trimmed}`
+          : `Comprovante enviado (${file.filename})`,
+        createdAt: Date.now(),
+      };
+      setMessages((prev) => [...prev, userMsg]);
+
+      if (!apiKey) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: genId(),
+            role: "assistant",
+            content:
+              "Você precisa configurar a chave do OpenRouter nas Configurações antes de enviar comprovantes.",
+            createdAt: Date.now(),
+          },
+        ]);
+        return;
+      }
+
+      setSending(true);
+      try {
+        const extracted = await extractReceipt({
+          apiKey,
+          model: settingsRef.current.model,
+          file,
+          categories: dataRef.current.categories,
+          accounts: dataRef.current.accounts,
+          hint: trimmed || undefined,
+        });
+
+        const fallbackCategory =
+          extracted.categoryName ??
+          dataRef.current.categories.find((c) => c.type === extracted.type)?.name ??
+          "Outros";
+
+        const handlers = buildToolHandlers(
+          toToolDeps(dataRef.current, settingsRef.current.defaultAccountId),
+        );
+
+        let result = await handlers.addTransaction({
+          type: extracted.type,
+          amount: extracted.amount,
+          category: fallbackCategory,
+          description: extracted.description,
+          date: extracted.date,
+          account: extracted.accountName,
+          paymentMethod: extracted.paymentMethod,
+          installments: extracted.installments > 1 ? extracted.installments : undefined,
+        });
+
+        // Se o comprovante indicou parcelas mas a conta não é cartão, lança à vista para não bloquear o usuário
+        if (!result.ok && extracted.installments > 1) {
+          result = await handlers.addTransaction({
+            type: extracted.type,
+            amount: extracted.amount,
+            category: fallbackCategory,
+            description: extracted.description,
+            date: extracted.date,
+            account: extracted.accountName,
+            paymentMethod: extracted.paymentMethod,
+          });
+        }
+
+        if (!result.ok) {
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: genId(),
+              role: "assistant",
+              content: `Li o comprovante (${extracted.description} · ${formatCurrency(extracted.amount)}), mas não consegui lançar: ${result.error}`,
+              createdAt: Date.now(),
+            },
+          ]);
+          return;
+        }
+
+        const methodLabel = paymentMethodLabel(extracted.paymentMethod);
+        const accLabel = result.accountName ?? "Sem conta";
+        const kindLabel = extracted.type === "income" ? "entrada" : "gasto";
+        const instLabel =
+          "installments" in result && result.installments && result.installments > 1
+            ? ` em ${result.installments}x de ${formatCurrency(result.installmentAmount)}`
+            : "";
+        const details = [
+          extracted.description,
+          formatDate(extracted.date),
+          accLabel,
+          methodLabel,
+        ]
+          .filter(Boolean)
+          .join(" · ");
+
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: genId(),
+            role: "assistant",
+            content: `Pronto! Li o comprovante e lancei ${kindLabel} de ${formatCurrency(extracted.amount)}${instLabel} em ${fallbackCategory} (${details}). Se quiser alterar conta, categoria ou apagar, é só avisar.`,
+            createdAt: Date.now(),
+          },
+        ]);
+        if (!isOpen) setUnread((u) => u + 1);
+      } catch (err) {
+        const msg =
+          err instanceof ReceiptParseError || err instanceof OpenRouterError
+            ? err.message
+            : err instanceof Error
+              ? err.message
+              : "Não consegui ler este comprovante.";
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: genId(),
+            role: "assistant",
+            content: `Não consegui processar o comprovante: ${msg}`,
+            createdAt: Date.now(),
+          },
+        ]);
+      } finally {
+        setSending(false);
+      }
+    },
+    [apiKey, isOpen, sending],
+  );
+
   const value = useMemo<ChatContextValue>(
-    () => ({ messages, sending, isOpen, unread, open, close, send, clear }),
-    [messages, sending, isOpen, unread, open, close, send, clear],
+    () => ({ messages, sending, isOpen, unread, open, close, send, sendWithReceipt, clear }),
+    [messages, sending, isOpen, unread, open, close, send, sendWithReceipt, clear],
   );
 
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>;

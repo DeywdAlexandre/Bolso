@@ -46,3 +46,21 @@ export function buildRecurringTransaction(
     },
   };
 }
+
+/**
+ * Retorna as recorrências ativas com `autoApply: true` cujo dia de vencimento no mês atual
+ * já chegou (ou passou) e que ainda não foram aplicadas neste mês.
+ */
+export function findDueAutoRecurrings(recurring: Recurring[], now: Date): Recurring[] {
+  const month = now.getMonth();
+  const year = now.getFullYear();
+  const todayDay = now.getDate();
+  const lastDayOfMonth = new Date(year, month + 1, 0).getDate();
+
+  return recurring.filter((r) => {
+    if (!r.active || !r.autoApply) return false;
+    if (isRecurringAppliedInMonth(r, month, year)) return false;
+    const dueDay = Math.min(r.dayOfMonth, lastDayOfMonth);
+    return todayDay >= dueDay;
+  });
+}

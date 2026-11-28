@@ -32,6 +32,8 @@ export default function EditRecurringScreen() {
         description: r.description,
         dayOfMonth: r.dayOfMonth,
         active: r.active,
+        isSubscription: r.isSubscription,
+        autoApply: r.autoApply,
         accountId: r.accountId,
         paymentMethod: r.paymentMethod,
       }}

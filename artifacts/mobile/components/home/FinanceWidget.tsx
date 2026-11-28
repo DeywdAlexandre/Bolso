@@ -95,6 +95,7 @@ export function FinanceWidget({
                   category={cat}
                   onPress={() => router.push(`/transaction/${tx.id}`)}
                   showDate={true}
+                  hideAmount={!showValue}
                 />
               );
             })}

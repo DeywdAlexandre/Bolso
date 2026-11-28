@@ -1,8 +1,12 @@
+import { computeBudgetProgress } from "./budgets";
 import { formatCurrency, formatDate, localDayStart, toIsoDay } from "./format";
 import { addMonthsClamped, dueLabel, nextDue } from "./loanDue";
 import type { NotificationCategory, NotificationSettings } from "./notificationSettings";
+import { summarizeUnpaidShifts } from "./shiftSwaps";
 import type {
   Account,
+  Category,
+  CategoryBudget,
   Fueling,
   Loan,
   LoanContact,
@@ -10,6 +14,7 @@ import type {
   OilChange,
   Recurring,
   Shift,
+  Transaction,
   Vehicle,
   VehicleExpense,
   VehicleReminder,
@@ -50,6 +55,9 @@ export type PlanInput = {
   vehicleReminders: VehicleReminder[];
   shifts: Shift[];
   accounts: Account[];
+  budgets?: CategoryBudget[];
+  transactions?: Transaction[];
+  categories?: Category[];
 };
 
 const atHour = (day: string, hour: number, minute = 0): Date => {
@@ -250,6 +258,22 @@ export function buildNotificationPlan(input: PlanInput, settings: NotificationSe
         });
       }
     }
+
+    // Plantões extras já realizados com pagamento atrasado (+30 dias ou prazo vencido)
+    const unpaid = summarizeUnpaidShifts(input.shifts, today, 30);
+    if (unpaid.overdueCount > 0) {
+      push({
+        key: "shifts:overdue_unpaid",
+        category: "shifts",
+        title:
+          unpaid.overdueCount === 1
+            ? "1 plantão extra em atraso"
+            : `${unpaid.overdueCount} plantões extras em atraso`,
+        body: `${formatCurrency(unpaid.overdueTotal)} a receber há mais de 30 dias. Toque para conferir.`,
+        at: nextOccurrence(now, hour),
+        route: "/(tabs)/shifts",
+      });
+    }
   }
 
   // Cartões: 3 dias antes e no vencimento da fatura.
@@ -269,6 +293,29 @@ export function buildNotificationPlan(input: PlanInput, settings: NotificationSe
           });
         }
       }
+    }
+  }
+
+  // Orçamentos mensais: avisa quando uma categoria atinge 80% ou estoura o teto do mês.
+  if (on.budgets && input.budgets && input.transactions && input.categories) {
+    const month = now.getMonth();
+    const year = now.getFullYear();
+    const progress = computeBudgetProgress(input.budgets, input.transactions, input.categories, month, year);
+    const alerting = [...progress.exceededItems, ...progress.warningItems];
+    for (const item of alerting) {
+      const exceeded = item.status === "exceeded";
+      push({
+        key: `budget:${item.budget.id}:${year}-${String(month + 1).padStart(2, "0")}`,
+        category: "budgets",
+        title: exceeded
+          ? `Orçamento estourado: ${item.categoryName}`
+          : `Orçamento em ${item.percent}%: ${item.categoryName}`,
+        body: exceeded
+          ? `Você já gastou ${formatCurrency(item.spent)} de ${formatCurrency(item.limit)} neste mês.`
+          : `${formatCurrency(item.spent)} de ${formatCurrency(item.limit)} · restam ${formatCurrency(item.remaining)}.`,
+        at: nextOccurrence(now, hour),
+        route: "/budgets",
+      });
     }
   }
 

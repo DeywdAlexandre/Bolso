@@ -103,7 +103,7 @@ type AppDataContextValue = {
   addTransactionRaw: (tx: Transaction) => Promise<void>;
   updateTransaction: (id: string, patch: Partial<Transaction>) => Promise<void>;
   removeTransaction: (id: string) => Promise<void>;
-  addRecurring: (input: Omit<Recurring, "id" | "createdAt" | "active"> & { active?: boolean; isSubscription?: boolean }) => Promise<Recurring>;
+  addRecurring: (input: Omit<Recurring, "id" | "createdAt" | "active"> & { active?: boolean; isSubscription?: boolean; autoApply?: boolean }) => Promise<Recurring>;
   addRecurringRaw: (r: Recurring) => Promise<void>;
   updateRecurring: (id: string, patch: Partial<Recurring>) => Promise<void>;
   removeRecurring: (id: string) => Promise<void>;
@@ -316,6 +316,9 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           vehicleReminders: vehState.vehicleReminders,
           shifts: shiftState.shifts,
           accounts: accountsState.accounts,
+          budgets: budgetsState.budgets,
+          transactions: txState.transactions,
+          categories: txState.categories,
         },
         notificationSettings,
       );
@@ -323,9 +326,10 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     })();
   }, [
     ready, notificationSettingsReady, notificationSettings, resumeTick,
-    loanState.loans, loanState.loanPayments, loanState.loanContacts, txState.recurring,
+    loanState.loans, loanState.loanPayments, loanState.loanContacts,
+    txState.recurring, txState.transactions, txState.categories,
     vehState.vehicles, vehState.fuelings, vehState.oilChanges, vehState.vehicleExpenses, vehState.vehicleReminders,
-    shiftState.shifts, accountsState.accounts,
+    shiftState.shifts, accountsState.accounts, budgetsState.budgets,
   ]);
 
   const resetAll = useCallback(async () => {

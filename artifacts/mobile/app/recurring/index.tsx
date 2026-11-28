@@ -156,6 +156,11 @@ function RecurringRow({
               <Text style={[styles.assinBadgeText, { color: colors.primary }]}>ASSIN</Text>
             </View>
           )}
+          {recurring.autoApply && (
+            <View style={[styles.assinBadge, { backgroundColor: colors.income + "18" }]}>
+              <Text style={[styles.assinBadgeText, { color: colors.income }]}>AUTO</Text>
+            </View>
+          )}
         </View>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
           <Text style={[styles.rowSub, { color: isLate ? colors.expense : colors.mutedForeground }]} numberOfLines={1}>

@@ -1,11 +1,12 @@
-export type NotificationCategory = "loans" | "recurring" | "vehicles" | "shifts" | "cards";
+export type NotificationCategory = "loans" | "recurring" | "vehicles" | "shifts" | "cards" | "budgets";
 
 export const NOTIFICATION_CATEGORIES: { key: NotificationCategory; label: string; hint: string; icon: string }[] = [
   { key: "loans", label: "Empréstimos", hint: "Vencimento de juros e parcelas", icon: "users" },
   { key: "recurring", label: "Gastos fixos e assinaturas", hint: "No dia e na véspera", icon: "repeat" },
   { key: "vehicles", label: "Veículos", hint: "IPVA, seguro, revisão e troca de óleo", icon: "truck" },
-  { key: "shifts", label: "Escalas", hint: "Plantões da semana", icon: "calendar" },
+  { key: "shifts", label: "Escalas e plantões", hint: "Plantões da semana e extras atrasados", icon: "calendar" },
   { key: "cards", label: "Faturas de cartão", hint: "3 dias antes e no vencimento", icon: "credit-card" },
+  { key: "budgets", label: "Orçamentos mensais", hint: "Alerta ao atingir 80% ou estourar o teto", icon: "sliders" },
 ];
 
 export type NotificationSettings = {
@@ -21,7 +22,7 @@ export type NotificationSettings = {
 
 export const DEFAULT_NOTIFICATION_SETTINGS: NotificationSettings = {
   enabled: true,
-  categories: { loans: true, recurring: true, vehicles: true, shifts: true, cards: true },
+  categories: { loans: true, recurring: true, vehicles: true, shifts: true, cards: true, budgets: true },
   hour: 9,
   shiftEve: true,
   shiftLeadMinutes: 60,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildRecurringTransaction, isRecurringAppliedInMonth } from "./recurring";
+import { buildRecurringTransaction, findDueAutoRecurrings, isRecurringAppliedInMonth } from "./recurring";
 import type { Recurring } from "./types";
 
 const rec: Recurring = {
@@ -38,5 +38,22 @@ describe("buildRecurringTransaction", () => {
     expect(isRecurringAppliedInMonth({ lastApplied: "2026-05-01T00:00:00.000Z" }, 4, 2026)).toBe(true);
     expect(isRecurringAppliedInMonth({ lastApplied: "2026-05-01" }, 3, 2026)).toBe(false);
     expect(isRecurringAppliedInMonth({ lastApplied: undefined }, 4, 2026)).toBe(false);
+  });
+
+  it("findDueAutoRecurrings seleciona apenas ativas com autoApply cujo vencimento chegou e ainda não foi aplicado", () => {
+    const list: Recurring[] = [
+      { ...rec, id: "due_today", dayOfMonth: 10, autoApply: true },
+      { ...rec, id: "due_past", dayOfMonth: 5, autoApply: true },
+      { ...rec, id: "future", dayOfMonth: 20, autoApply: true },
+      { ...rec, id: "manual", dayOfMonth: 5, autoApply: false },
+      { ...rec, id: "inactive", dayOfMonth: 5, autoApply: true, active: false },
+      { ...rec, id: "applied", dayOfMonth: 5, autoApply: true, lastApplied: "2026-05-05T12:00:00.000Z" },
+    ];
+    const due = findDueAutoRecurrings(list, new Date(2026, 4, 10, 9)); // 10/05/2026
+    expect(due.map((r) => r.id)).toEqual(["due_today", "due_past"]);
+
+    // Dia 31 em fevereiro (dia 28) deve disparar
+    const feb = findDueAutoRecurrings([{ ...rec, id: "d31", dayOfMonth: 31, autoApply: true }], new Date(2026, 1, 28, 9));
+    expect(feb.map((r) => r.id)).toEqual(["d31"]);
   });
 });

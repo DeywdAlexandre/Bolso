@@ -1,16 +1,21 @@
 import React, { useMemo, useState } from "react";
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 
 import { AmountInput } from "@/components/AmountInput";
 import { CategoryPicker } from "@/components/CategoryPicker";
 import { useAppData } from "@/contexts/AppDataContext";
 import { useColors } from "@/hooks/useColors";
-import { formatDate, todayIso } from "@/lib/format";
+import { formatDate, normalizeDateToNoonIso, todayIso } from "@/lib/format";
 import { AccountMethodFields } from "@/components/accounts/AccountMethodFields";
 import { InstallmentsField, totalFromInput, type InstallmentMode } from "@/components/accounts/InstallmentsField";
 import { useSettings } from "@/contexts/SettingsContext";
 import { preselectedAccountId } from "@/lib/accounts";
+import { OpenRouterError } from "@/lib/openrouter";
+import { extractReceipt } from "@/lib/receiptAi";
+import { pickReceiptFile, promptReceiptSource } from "@/lib/receiptPicker";
+import { ReceiptParseError } from "@/lib/receiptPrompt";
+import { showToast } from "@/lib/toast";
 import type { PaymentMethod, TransactionType } from "@/lib/types";
 
 type Initial = {
@@ -47,7 +52,7 @@ type Props = {
 export function TransactionForm({ initial, rememberLast, presetAccountId, submitLabel, onSubmit, onDelete }: Props) {
   const colors = useColors();
   const { categories, accounts } = useAppData();
-  const { settings, updateSettings } = useSettings();
+  const { apiKey, settings, updateSettings } = useSettings();
 
   const [type, setType] = useState<TransactionType>(initial?.type ?? "expense");
   const [amount, setAmount] = useState<number>(initial?.amount ?? 0);
@@ -65,8 +70,72 @@ export function TransactionForm({ initial, rememberLast, presetAccountId, submit
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | undefined>(
     rememberLast ? settings.lastPaymentMethod : initial?.paymentMethod,
   );
+  const [readingReceipt, setReadingReceipt] = useState(false);
 
   const filteredCats = useMemo(() => categories.filter((c) => c.type === type), [categories, type]);
+
+  const handleReadReceipt = () => {
+    if (readingReceipt) return;
+    if (!apiKey) {
+      Alert.alert(
+        "IA não configurada",
+        "Configure sua chave do OpenRouter em Ajustes para ler comprovantes automaticamente.",
+      );
+      return;
+    }
+    promptReceiptSource((source) => {
+      void (async () => {
+        setReadingReceipt(true);
+        try {
+          const file = await pickReceiptFile(source);
+          if (!file) return;
+          const extracted = await extractReceipt({
+            apiKey,
+            model: settings.model,
+            file,
+            categories,
+            accounts,
+          });
+          setType(extracted.type);
+          setAmount(extracted.amount);
+          if (extracted.categoryId) {
+            setCategoryId(extracted.categoryId);
+          } else if (extracted.type !== type) {
+            setCategoryId(null);
+          }
+          if (extracted.description) setDescription(extracted.description);
+          setDate(normalizeDateToNoonIso(extracted.date));
+          const matchedAcc = extracted.accountId
+            ? accounts.find((a) => a.id === extracted.accountId)
+            : accounts.find((a) => a.id === accountId);
+          if (extracted.accountId) setAccountId(extracted.accountId);
+          if (extracted.paymentMethod) {
+            setPaymentMethod(extracted.paymentMethod);
+          }
+          if (
+            matchedAcc?.kind === "card" &&
+            extracted.type === "expense" &&
+            extracted.installments &&
+            extracted.installments > 1
+          ) {
+            setInstallments(extracted.installments);
+            setInstallmentMode("total");
+          } else {
+            setInstallments(1);
+          }
+          showToast("Comprovante lido! Confira os campos e toque em Salvar.");
+        } catch (err) {
+          const msg =
+            err instanceof ReceiptParseError || err instanceof OpenRouterError
+              ? err.message
+              : "Não foi possível ler o comprovante. Tente outra foto ou PDF.";
+          Alert.alert("Leitura de comprovante", msg);
+        } finally {
+          setReadingReceipt(false);
+        }
+      })();
+    });
+  };
 
   const handleSubmit = async () => {
     if (amount <= 0) {
@@ -109,6 +178,38 @@ export function TransactionForm({ initial, rememberLast, presetAccountId, submit
       contentContainerStyle={styles.container}
       keyboardShouldPersistTaps="handled"
     >
+      {rememberLast ? (
+        <Pressable
+          onPress={handleReadReceipt}
+          disabled={readingReceipt}
+          style={({ pressed }) => [
+            styles.receiptBtn,
+            {
+              backgroundColor: colors.card,
+              borderColor: colors.primary + "55",
+              opacity: pressed || readingReceipt ? 0.75 : 1,
+            },
+          ]}
+        >
+          <View style={[styles.receiptIcon, { backgroundColor: colors.primary + "1F" }]}>
+            {readingReceipt ? (
+              <ActivityIndicator size="small" color={colors.primary} />
+            ) : (
+              <Feather name="camera" size={16} color={colors.primary} />
+            )}
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={[styles.receiptTitle, { color: colors.foreground }]}>
+              {readingReceipt ? "Lendo comprovante..." : "Ler comprovante (foto / PDF)"}
+            </Text>
+            <Text style={[styles.receiptHint, { color: colors.mutedForeground }]}>
+              Pix, cupom fiscal ou boleto — preenche os campos para você conferir
+            </Text>
+          </View>
+          <Feather name="chevron-right" size={16} color={colors.mutedForeground} />
+        </Pressable>
+      ) : null}
+
       <View style={[styles.toggle, { backgroundColor: colors.muted }]}>
         {(["expense", "income"] as TransactionType[]).map((t) => {
           const active = type === t;
@@ -273,6 +374,30 @@ const styles = StyleSheet.create({
     padding: 20,
     paddingBottom: 60,
     gap: 16,
+  },
+  receiptBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    padding: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  receiptIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  receiptTitle: {
+    fontSize: 14,
+    fontFamily: "Inter_600SemiBold",
+  },
+  receiptHint: {
+    fontSize: 12,
+    fontFamily: "Inter_400Regular",
+    marginTop: 2,
   },
   toggle: {
     flexDirection: "row",
