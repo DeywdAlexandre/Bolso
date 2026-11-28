@@ -25,9 +25,11 @@ import { VehicleSegmentsCard } from "@/components/vehicle/VehicleSegmentsCard";
 import { VehicleOilCard } from "@/components/vehicle/VehicleOilCard";
 import { VehicleHistoryList } from "@/components/vehicle/VehicleHistoryList";
 import { BarChart } from "@/components/vehicle/BarChart";
-import { VehicleRemindersCard } from "@/components/vehicle/VehicleRemindersCard";
+import { VehicleRemindersCard, type ReminderExpensePreset } from "@/components/vehicle/VehicleRemindersCard";
 import { CostBreakdownCard } from "@/components/vehicle/CostBreakdownCard";
-import { ExtraExpenseModal } from "@/components/vehicle/ExtraExpenseModal";
+import { ExtraExpenseModal, type ExtraExpensePreset } from "@/components/vehicle/ExtraExpenseModal";
+import { FlexComparisonCard } from "@/components/vehicle/FlexComparisonCard";
+import type { VehicleExpense } from "@/lib/types";
 
 type Tab = "overview" | "consumption" | "history";
 
@@ -40,7 +42,7 @@ const TABS: { key: Tab; label: string }[] = [
 export default function VehicleDetailScreen() {
   const colors = useColors();
   const { id } = useLocalSearchParams<{ id: string }>();
-  
+
   const {
     vehicle,
     stats,
@@ -52,6 +54,33 @@ export default function VehicleDetailScreen() {
   } = useVehicle(id);
 
   const { fuelings, oilChanges, vehicleExpenses } = useAppData();
+  const [editingExpense, setEditingExpense] = useState<VehicleExpense | null>(null);
+  const [expensePreset, setExpensePreset] = useState<ExtraExpensePreset | null>(null);
+
+  const openNewExpense = () => {
+    setEditingExpense(null);
+    setExpensePreset(null);
+    setExtraModalVisible(true);
+  };
+
+  const openEditExpense = (expense: VehicleExpense) => {
+    setEditingExpense(expense);
+    setExpensePreset(null);
+    setExtraModalVisible(true);
+  };
+
+  const openExpenseFromReminder = (preset: ReminderExpensePreset) => {
+    setEditingExpense(null);
+    setExpensePreset(preset);
+    setExtraModalVisible(true);
+  };
+
+  const closeExpenseModal = () => {
+    setExtraModalVisible(false);
+    setEditingExpense(null);
+    setExpensePreset(null);
+  };
+
   const monthSpent = useMemo(
     () =>
       computeMonthComparison(
@@ -127,7 +156,7 @@ export default function VehicleDetailScreen() {
 
         <VehicleActionsRow
           vehicleId={vehicle.id}
-          onOpenExtraExpense={() => setExtraModalVisible(true)}
+          onOpenExtraExpense={openNewExpense}
         />
 
         <View style={styles.tabs}>
@@ -153,14 +182,26 @@ export default function VehicleDetailScreen() {
         {tab === "overview" && (
           <>
             <VehicleStatsGrid stats={stats} monthSpent={monthSpent} />
-            <VehicleOilCard stats={stats} />
-            <VehicleRemindersCard vehicleId={vehicle.id} />
+            <VehicleOilCard
+              stats={stats}
+              onRegisterOilChange={() => router.push(`/oilchange/new?vehicleId=${vehicle.id}`)}
+            />
+            <VehicleRemindersCard
+              vehicleId={vehicle.id}
+              currentOdometer={stats.lastOdometer}
+              onCompleteWithExpense={openExpenseFromReminder}
+            />
             <CostBreakdownCard breakdown={breakdown} />
           </>
         )}
 
         {tab === "consumption" && (
           <>
+            <FlexComparisonCard
+              vehicle={vehicle}
+              fuelings={myFuelings}
+              segments={stats.segments}
+            />
             <BarChart
               title="Consumo por trecho (km/L)"
               points={consumptionSeries(stats.segments)}
@@ -179,13 +220,22 @@ export default function VehicleDetailScreen() {
           </>
         )}
 
-        {tab === "history" && <VehicleHistoryList entries={entries} onDeleteEntry={handleDeleteEntry} />}
+        {tab === "history" && (
+          <VehicleHistoryList
+            entries={entries}
+            onDeleteEntry={handleDeleteEntry}
+            onEditExpense={openEditExpense}
+          />
+        )}
       </ScrollView>
 
       <ExtraExpenseModal
         visible={extraModalVisible}
-        onClose={() => setExtraModalVisible(false)}
+        onClose={closeExpenseModal}
         vehicleId={vehicle.id}
+        lastOdometer={stats.lastOdometer}
+        editing={editingExpense}
+        preset={expensePreset}
       />
     </>
   );

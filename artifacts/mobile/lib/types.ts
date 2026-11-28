@@ -179,31 +179,57 @@ export type ToolCall = {
 
 export type FuelType = "gasolina" | "etanol" | "diesel" | "gnv" | "flex";
 
+/** Combustível efetivamente colocado em um abastecimento. */
+export type FuelUsed = "gasolina" | "gasolina_aditivada" | "etanol" | "diesel" | "gnv";
+
 export type Vehicle = {
   id: string;
   name: string;
   plate?: string;
+  year?: number;
   fuelType: FuelType;
   color?: string;
   icon?: string;
   initialOdometer?: number;
+  /** Capacidade do tanque em litros (para estimar autonomia e economia por tanque). */
+  tankCapacityLiters?: number;
+  /** Intervalo padrão entre trocas de óleo em km (ex.: 5000 ou 10000). */
+  defaultOilIntervalKm?: number;
   /** Foto do veículo (caminho de arquivo local no app). */
   photo?: string;
   createdAt: string;
   updatedAt?: string; // ISO
 };
 
-export type VehicleReminderKind = "ipva" | "seguro" | "licenciamento" | "revisao" | "outro";
+export type VehicleReminderKind =
+  | "ipva"
+  | "seguro"
+  | "licenciamento"
+  | "revisao"
+  | "pneus"
+  | "freios"
+  | "filtros"
+  | "correia"
+  | "bateria"
+  | "outro";
 
-/** Vencimento anual ou pontual de um veículo (IPVA, seguro, licenciamento, revisão…). */
+/** Vencimento/manutenção de um veículo por data, quilometragem ou ambos (IPVA, seguro, revisão, pneus…). */
 export type VehicleReminder = {
   id: string;
   vehicleId: string;
   kind: VehicleReminderKind;
   title: string;
-  dueDate: string; // YYYY-MM-DD
+  /** Data de vencimento (YYYY-MM-DD). Opcional quando o lembrete é apenas por km. */
+  dueDate?: string;
+  /** Quilometragem alvo para alerta (ex.: 50000). */
+  dueKm?: number;
   /** Ao concluir, o vencimento avança um ano em vez de encerrar o lembrete. */
   repeatsYearly?: boolean;
+  /** Ao concluir, o vencimento por km avança este intervalo (ex.: 10000 km). */
+  repeatEveryKm?: number;
+  /** Custo estimado (usado como sugestão ao concluir e lançar no extrato). */
+  estimatedCost?: number;
+  notes?: string;
   /** Preenchido quando um lembrete sem repetição é concluído. */
   doneAt?: string; // ISO
   createdAt: string;
@@ -221,6 +247,10 @@ export type Fueling = {
   pricePerLiter: number;
   totalCost: number;
   tankStatus: TankStatus;
+  /** Combustível abastecido (essencial para carros Flex compararem Gasolina x Etanol). */
+  fuelUsed?: FuelUsed;
+  /** Nome do posto (opcional, para ranking de preços). */
+  station?: string;
   notes?: string;
   expenseTransactionId?: string;
   createdAt: string;
@@ -282,12 +312,23 @@ export type LoanPayment = {
   updatedAt?: string; // ISO
 };
 
+export type VehicleExpenseCategory =
+  | "manutencao"
+  | "lavagem"
+  | "pneus"
+  | "documentacao"
+  | "seguro"
+  | "pedagio"
+  | "acessorios"
+  | "outro";
+
 export type VehicleExpense = {
   id: string;
   vehicleId: string;
   date: string;
   description: string;
   amount: number;
+  category?: VehicleExpenseCategory;
   odometer?: number;
   transactionId?: string;
   createdAt: string;

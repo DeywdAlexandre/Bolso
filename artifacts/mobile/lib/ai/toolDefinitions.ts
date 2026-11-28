@@ -229,6 +229,8 @@ export const AI_TOOLS: ToolDefinition[] = [
           odometer: { type: "number", description: "Quilometragem atual (odômetro) do veículo" },
           date: { type: "string", description: "Opcional: Data ISO (YYYY-MM-DD). Padrão é hoje." },
           tankStatus: { type: "string", enum: ["full", "reserve", "partial"], description: "Estado do tanque ao chegar no posto. Use 'full' se encheu, 'reserve' se estava na reserva, ou 'partial' se foi um abastecimento comum (padrão)." },
+          fuelUsed: { type: "string", enum: ["gasolina", "gasolina_aditivada", "etanol", "diesel", "gnv"], description: "Opcional: Combustível colocado no abastecimento (útil em veículos Flex)." },
+          station: { type: "string", description: "Opcional: Nome do posto de combustível." },
         },
         required: ["vehicleName", "amount", "liters", "odometer"],
       },
@@ -256,7 +258,7 @@ export const AI_TOOLS: ToolDefinition[] = [
     function: {
       name: "get_vehicle_stats",
       description:
-        "Retorna o consumo (KM/L médio), os trechos medidos de consumo (do mais recente ao mais antigo, com datas, km, litros e km/L), o melhor e o pior trecho, o trecho em andamento e o status de manutenção de um veículo.",
+        "Retorna o consumo (KM/L médio), comparação real por combustível (Gasolina vs Etanol), autonomia estimada, trechos medidos, melhor/pior trecho, trecho em andamento e status de manutenção de um veículo.",
       parameters: {
         type: "object",
         properties: {

@@ -51,4 +51,26 @@ describe("vehicleReminders", () => {
     expect(mostUrgent(list)?.dueDate).toBe("2026-05-01");
     expect(mostUrgent([r("2026-01-01", { doneAt: "x" })])).toBeNull();
   });
+
+  it("avalia lembrete por quilometragem e avança repeatEveryKm ao concluir", () => {
+    const kmRem: VehicleReminder = {
+      id: "km1",
+      vehicleId: "v",
+      kind: "pneus",
+      title: "Rodízio de pneus",
+      dueKm: 50000,
+      repeatEveryKm: 10000,
+      createdAt: "x",
+    };
+    expect(reminderStatus(kmRem, "2026-06-10", 49000)).toEqual({ state: "ok", days: 0, kmRemaining: 1000 });
+    const soon = reminderStatus(kmRem, "2026-06-10", 49650);
+    expect(soon).toEqual({ state: "soon", days: 0, kmRemaining: 350 });
+    expect(reminderLabel(soon, kmRem)).toBe("faltam 350 km");
+
+    const overdue = reminderStatus(kmRem, "2026-06-10", 50200);
+    expect(overdue.state).toBe("overdue");
+    expect(reminderLabel(overdue, kmRem)).toBe("passou 200 km");
+
+    expect(completionPatch(kmRem, new Date("2026-06-10T12:00:00Z"), 50200)).toEqual({ dueKm: 60200 });
+  });
 });

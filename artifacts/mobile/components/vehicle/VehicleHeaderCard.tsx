@@ -27,7 +27,9 @@ export function VehicleHeaderCard({ vehicle, accent, stats }: VehicleHeaderCardP
           </Text>
           <Text style={[styles.vMeta, { color: colors.mutedForeground }]} numberOfLines={1}>
             {FUEL_TYPE_LABELS[vehicle.fuelType] ?? vehicle.fuelType}
+            {vehicle.year ? ` · ${vehicle.year}` : ""}
             {vehicle.plate ? ` · ${vehicle.plate}` : ""}
+            {vehicle.tankCapacityLiters ? ` · ${vehicle.tankCapacityLiters} L` : ""}
           </Text>
         </View>
       </View>

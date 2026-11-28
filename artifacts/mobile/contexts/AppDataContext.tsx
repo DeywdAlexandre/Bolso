@@ -46,7 +46,7 @@ import type {
 // Importação dos hooks de domínio
 import { useAccountsState, type NewAccountInput } from "@/hooks/state/useAccountsState";
 import { useTransactionsState } from "@/hooks/state/useTransactionsState";
-import { useVehiclesState } from "@/hooks/state/useVehiclesState";
+import { useVehiclesState, type AddVehicleExpenseOptions } from "@/hooks/state/useVehiclesState";
 import { useLoansState } from "@/hooks/state/useLoansState";
 import { useGoalsState } from "@/hooks/state/useGoalsState";
 import { useShiftsState } from "@/hooks/state/useShiftsState";
@@ -119,7 +119,8 @@ type AppDataContextValue = {
   addOilChange: (input: Omit<OilChange, "id" | "createdAt">) => Promise<OilChange>;
   updateOilChange: (id: string, patch: Partial<OilChange>) => Promise<void>;
   removeOilChange: (id: string) => Promise<void>;
-  addVehicleExpense: (input: Omit<VehicleExpense, "id" | "createdAt">) => Promise<VehicleExpense>;
+  addVehicleExpense: (input: Omit<VehicleExpense, "id" | "createdAt">, opts?: AddVehicleExpenseOptions) => Promise<VehicleExpense>;
+  updateVehicleExpense: (id: string, patch: Partial<Omit<VehicleExpense, "id" | "createdAt">>, opts?: AddVehicleExpenseOptions) => Promise<void>;
   removeVehicleExpense: (id: string) => Promise<void>;
   addVehicleReminder: (input: Omit<VehicleReminder, "id" | "createdAt">) => Promise<VehicleReminder>;
   updateVehicleReminder: (id: string, patch: Partial<VehicleReminder>) => Promise<void>;
@@ -226,6 +227,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
 
   const vehState = useVehiclesState({
     addTransaction,
+    updateTransaction: txState.updateTransaction,
     removeTransaction: txState.removeTransaction,
   });
   const loanState = useLoansState({
@@ -511,6 +513,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       updateOilChange: vehState.updateOilChange,
       removeOilChange: vehState.removeOilChange,
       addVehicleExpense: vehState.addVehicleExpense,
+      updateVehicleExpense: vehState.updateVehicleExpense,
       removeVehicleExpense: vehState.removeVehicleExpense,
       // Empréstimos
       loanContacts: loanState.loanContacts,

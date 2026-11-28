@@ -202,6 +202,25 @@ describe("buildNotificationPlan", () => {
     expect(budgetNotifs.some((n) => n.title.includes("Orçamento em 85%: Alimentação"))).toBe(true);
     expect(budgetNotifs.every((n) => n.route === "/budgets")).toBe(true);
   });
+
+  it("lembrete de veículo por quilometragem gera aviso quando faltam <= 500 km", () => {
+    const plan = buildNotificationPlan(
+      {
+        ...empty,
+        vehicles: [{ id: "v1", name: "Civic", fuelType: "flex", initialOdometer: 49700, createdAt: "x" }],
+        vehicleReminders: [
+          { id: "r1", vehicleId: "v1", kind: "pneus", title: "Rodízio de pneus", dueKm: 50000, createdAt: "x" },
+        ],
+      },
+      settings(),
+      now,
+    );
+    const notif = plan.find((n) => n.key === "vrem:r1:km");
+    expect(notif).toBeDefined();
+    expect(notif?.title).toBe("Rodízio de pneus · Civic");
+    expect(notif?.body).toContain("faltam 300 km");
+    expect(notif?.route).toBe("/vehicle/v1");
+  });
 });
 
 describe("normalizeNotificationSettings", () => {

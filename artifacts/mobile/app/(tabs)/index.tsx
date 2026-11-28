@@ -32,6 +32,7 @@ export default function HomeScreen() {
     fuelings,
     oilChanges,
     vehicleExpenses,
+    vehicleReminders,
     loans,
     loanPayments,
     loanContacts,
@@ -150,6 +151,7 @@ export default function HomeScreen() {
               fuelings={fuelings}
               oilChanges={oilChanges}
               vehicleExpenses={vehicleExpenses}
+              vehicleReminders={vehicleReminders}
             />
           )}
 

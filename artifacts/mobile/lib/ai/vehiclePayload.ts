@@ -1,4 +1,5 @@
 import { formatDate } from "../format";
+import type { FuelPerformance } from "../fuelComparison";
 import type { FuelSegment, OpenSegment } from "../fuelSegments";
 import type { Vehicle } from "../types";
 import { formatKm, formatKmPerLiter, type VehicleStats } from "../vehicleStats";
@@ -37,7 +38,12 @@ function describeOpenSegment(open: OpenSegment) {
  * Resumo do veículo para o Finn. `segments` vem do mais recente ao mais antigo; `openSegment` é o
  * trecho ainda sem ponto final (não tem km/L: só fecha no próximo Cheio/Reserva).
  */
-export function buildVehicleStatsPayload(vehicle: Vehicle, stats: VehicleStats, limit?: number) {
+export function buildVehicleStatsPayload(
+  vehicle: Vehicle,
+  stats: VehicleStats,
+  limit?: number,
+  fuelComparison?: FuelPerformance[],
+) {
   const max = Math.max(1, Math.floor(limit ?? DEFAULT_SEGMENT_LIMIT));
   const ordered = [...stats.segments].reverse();
   const byConsumption = [...stats.segments].sort((a, b) => a.kmPerLiter - b.kmPerLiter);
@@ -49,6 +55,18 @@ export function buildVehicleStatsPayload(vehicle: Vehicle, stats: VehicleStats, 
     oilStatus: stats.oilStatus,
     kmRemainingOil: stats.kmRemainingOil ? formatKm(stats.kmRemainingOil) + " km" : "N/A",
     avgCostPerKm: stats.avgCostPerKm ? "R$ " + stats.avgCostPerKm.toFixed(2) + " / km" : "N/A",
+    totalCostPerKm: stats.totalCostPerKm ? "R$ " + stats.totalCostPerKm.toFixed(2) + " / km" : undefined,
+    estimatedRangeKm: stats.estimatedRangeKm ? formatKm(stats.estimatedRangeKm) + " km" : undefined,
+    fuelComparison:
+      fuelComparison && fuelComparison.length > 0
+        ? fuelComparison.map((f) => ({
+            fuel: f.label,
+            avgKmPerLiter: round(f.avgKmPerLiter),
+            avgCostPerKm: round(f.avgCostPerKm),
+            avgPricePerLiter: round(f.avgPricePerLiter),
+            segmentsCount: f.segmentsCount,
+          }))
+        : undefined,
     measuredSegments: stats.segments.length,
     segments: ordered.slice(0, max).map(describeSegment),
     bestSegment: byConsumption.length ? describeSegment(byConsumption[byConsumption.length - 1]!) : null,

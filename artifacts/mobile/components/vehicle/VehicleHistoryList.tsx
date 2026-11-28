@@ -5,9 +5,12 @@ import { EmptyState } from "@/components/EmptyState";
 import { IconCircle } from "@/components/IconCircle";
 import { useColors } from "@/hooks/useColors";
 import { formatCurrency, formatDate } from "@/lib/format";
+import { FUEL_USED_SHORT } from "@/lib/fuelComparison";
 import { formatKm, formatLiters } from "@/lib/vehicleStats";
 import { monthTotals } from "@/lib/vehicleCharts";
 import type { Entry } from "@/hooks/useVehicle";
+import type { VehicleExpense } from "@/lib/types";
+import { VEHICLE_EXPENSE_CATEGORIES } from "./ExtraExpenseModal";
 
 type Filter = "all" | Entry["kind"];
 
@@ -27,9 +30,10 @@ function entryAmount(e: Entry): number {
 interface VehicleHistoryListProps {
   entries: Entry[];
   onDeleteEntry: (entry: Entry) => void;
+  onEditExpense?: (expense: VehicleExpense) => void;
 }
 
-export function VehicleHistoryList({ entries, onDeleteEntry }: VehicleHistoryListProps) {
+export function VehicleHistoryList({ entries, onDeleteEntry, onEditExpense }: VehicleHistoryListProps) {
   const colors = useColors();
   const [filter, setFilter] = useState<Filter>("all");
 
@@ -77,6 +81,10 @@ export function VehicleHistoryList({ entries, onDeleteEntry }: VehicleHistoryLis
         shown.map((entry, idx) => {
           const month = entry.data.date.slice(0, 7);
           const newMonth = idx === 0 || shown[idx - 1]!.data.date.slice(0, 7) !== month;
+          const expenseCat =
+            entry.kind === "vehicleexpense" && entry.data.category
+              ? VEHICLE_EXPENSE_CATEGORIES.find((c) => c.key === entry.data.category)
+              : undefined;
           return (
           <React.Fragment key={`${entry.kind}-${entry.data.id}`}>
           {newMonth && (
@@ -95,8 +103,9 @@ export function VehicleHistoryList({ entries, onDeleteEntry }: VehicleHistoryLis
                 router.push(`/fueling/${entry.data.id}`);
               } else if (entry.kind === "oilchange") {
                 router.push(`/oilchange/${entry.data.id}`);
-              } else if (entry.kind === "vehicleexpense" && entry.data.transactionId) {
-                router.push(`/transaction/${entry.data.transactionId}`);
+              } else if (entry.kind === "vehicleexpense") {
+                if (onEditExpense) onEditExpense(entry.data);
+                else if (entry.data.transactionId) router.push(`/transaction/${entry.data.transactionId}`);
               }
             }}
             onLongPress={() => onDeleteEntry(entry)}
@@ -115,7 +124,7 @@ export function VehicleHistoryList({ entries, onDeleteEntry }: VehicleHistoryLis
                   ? "droplet"
                   : entry.kind === "oilchange"
                     ? "settings"
-                    : "tool"
+                    : expenseCat?.icon ?? "tool"
               }
               color={
                 entry.kind === "fueling"
@@ -132,7 +141,7 @@ export function VehicleHistoryList({ entries, onDeleteEntry }: VehicleHistoryLis
                 numberOfLines={1}
               >
                 {entry.kind === "fueling"
-                  ? `${formatLiters(entry.data.liters)} L · ${formatKm(entry.data.odometer)} km`
+                  ? `${formatLiters(entry.data.liters)} L${entry.data.fuelUsed ? ` ${FUEL_USED_SHORT[entry.data.fuelUsed]}` : ""} · ${formatKm(entry.data.odometer)} km`
                   : entry.kind === "oilchange"
                     ? `Troca de óleo · ${formatKm(entry.data.odometer)} km`
                     : `${entry.data.description}`}
@@ -143,12 +152,11 @@ export function VehicleHistoryList({ entries, onDeleteEntry }: VehicleHistoryLis
               >
                 {formatDate(entry.data.date) +
                   (entry.kind === "fueling"
-                    ? ` · ${entry.data.tankStatus === "full" ? "tanque cheio" : entry.data.tankStatus === "partial" ? "parcial" : "reserva"}`
+                    ? ` · ${entry.data.tankStatus === "full" ? "cheio" : entry.data.tankStatus === "partial" ? "parcial" : "reserva"}${entry.data.station ? ` · ${entry.data.station}` : ""}`
                     : entry.kind === "oilchange"
                       ? ` · próx. em ${formatKm(entry.data.nextChangeKm)} km`
-                      : entry.data.odometer != null
-                        ? ` · ${formatKm(entry.data.odometer)} km`
-                        : "")}
+                      : (expenseCat ? ` · ${expenseCat.label}` : "") +
+                        (entry.data.odometer != null ? ` · ${formatKm(entry.data.odometer)} km` : ""))}
               </Text>
             </View>
             <Text

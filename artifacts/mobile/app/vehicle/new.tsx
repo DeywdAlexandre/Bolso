@@ -51,6 +51,13 @@ export default function VehicleFormScreen() {
 
   const [name, setName] = useState<string>(editing?.name ?? "");
   const [plate, setPlate] = useState<string>(editing?.plate ?? "");
+  const [yearStr, setYearStr] = useState<string>(editing?.year != null ? String(editing.year) : "");
+  const [tankStr, setTankStr] = useState<string>(
+    editing?.tankCapacityLiters != null ? String(editing.tankCapacityLiters) : "",
+  );
+  const [oilIntervalStr, setOilIntervalStr] = useState<string>(
+    editing?.defaultOilIntervalKm != null ? String(editing.defaultOilIntervalKm) : "",
+  );
   const [fuelType, setFuelType] = useState<FuelType>(editing?.fuelType ?? "flex");
   const [icon, setIcon] = useState<string>(editing?.icon ?? "truck");
   const [color, setColor] = useState<string>(editing?.color ?? VEHICLE_COLORS[0]!);
@@ -76,9 +83,18 @@ export default function VehicleFormScreen() {
     }
     const odoNum = parseInt(odoStr.replace(/\D/g, ""), 10);
     const initialOdometer = isFinite(odoNum) && odoNum > 0 ? odoNum : undefined;
+    const yearNum = parseInt(yearStr.replace(/\D/g, ""), 10);
+    const year = isFinite(yearNum) && yearNum >= 1950 && yearNum <= 2100 ? yearNum : undefined;
+    const tankNum = parseFloat(tankStr.replace(",", "."));
+    const tankCapacityLiters = isFinite(tankNum) && tankNum > 0 ? tankNum : undefined;
+    const oilIntNum = parseInt(oilIntervalStr.replace(/\D/g, ""), 10);
+    const defaultOilIntervalKm = isFinite(oilIntNum) && oilIntNum > 0 ? oilIntNum : undefined;
     const payload = {
       name: trimmed,
       plate: plate.trim() || undefined,
+      year,
+      tankCapacityLiters,
+      defaultOilIntervalKm,
       fuelType,
       icon,
       color,
@@ -120,24 +136,46 @@ export default function VehicleFormScreen() {
           />
         </Field>
 
-        <Field label="Placa (opcional)">
-          <TextInput
-            value={plate}
-            onChangeText={(t) => setPlate(t.toUpperCase())}
-            placeholder="ABC1D23"
-            placeholderTextColor={colors.mutedForeground}
-            autoCapitalize="characters"
-            maxLength={8}
-            style={[
-              styles.input,
-              {
-                backgroundColor: colors.card,
-                color: colors.foreground,
-                borderColor: colors.border,
-              },
-            ]}
-          />
-        </Field>
+        <View style={{ flexDirection: "row", gap: 10 }}>
+          <View style={{ flex: 1.4, gap: 10 }}>
+            <Text style={[styles.fieldLabel, { color: colors.mutedForeground }]}>Placa (opcional)</Text>
+            <TextInput
+              value={plate}
+              onChangeText={(t) => setPlate(t.toUpperCase())}
+              placeholder="ABC1D23"
+              placeholderTextColor={colors.mutedForeground}
+              autoCapitalize="characters"
+              maxLength={8}
+              style={[
+                styles.input,
+                {
+                  backgroundColor: colors.card,
+                  color: colors.foreground,
+                  borderColor: colors.border,
+                },
+              ]}
+            />
+          </View>
+          <View style={{ flex: 1, gap: 10 }}>
+            <Text style={[styles.fieldLabel, { color: colors.mutedForeground }]}>Ano (opcional)</Text>
+            <TextInput
+              value={yearStr}
+              onChangeText={(t) => setYearStr(t.replace(/\D/g, "").slice(0, 4))}
+              placeholder="2022"
+              placeholderTextColor={colors.mutedForeground}
+              keyboardType="number-pad"
+              maxLength={4}
+              style={[
+                styles.input,
+                {
+                  backgroundColor: colors.card,
+                  color: colors.foreground,
+                  borderColor: colors.border,
+                },
+              ]}
+            />
+          </View>
+        </View>
 
         <Field label="Foto">
           <Pressable
@@ -200,11 +238,50 @@ export default function VehicleFormScreen() {
           </ScrollView>
         </Field>
 
-        <Field label="Quilometragem atual (opcional)">
+        <View style={{ flexDirection: "row", gap: 10 }}>
+          <View style={{ flex: 1, gap: 10 }}>
+            <Text style={[styles.fieldLabel, { color: colors.mutedForeground }]}>KM atual (opcional)</Text>
+            <TextInput
+              value={odoStr}
+              onChangeText={(t) => setOdoStr(t.replace(/\D/g, ""))}
+              placeholder="0"
+              placeholderTextColor={colors.mutedForeground}
+              keyboardType="number-pad"
+              style={[
+                styles.input,
+                {
+                  backgroundColor: colors.card,
+                  color: colors.foreground,
+                  borderColor: colors.border,
+                },
+              ]}
+            />
+          </View>
+          <View style={{ flex: 1, gap: 10 }}>
+            <Text style={[styles.fieldLabel, { color: colors.mutedForeground }]}>Tanque (L)</Text>
+            <TextInput
+              value={tankStr}
+              onChangeText={(t) => setTankStr(t.replace(/[^\d.,]/g, ""))}
+              placeholder="Ex: 50"
+              placeholderTextColor={colors.mutedForeground}
+              keyboardType="decimal-pad"
+              style={[
+                styles.input,
+                {
+                  backgroundColor: colors.card,
+                  color: colors.foreground,
+                  borderColor: colors.border,
+                },
+              ]}
+            />
+          </View>
+        </View>
+
+        <Field label="Intervalo padrão de óleo (km — opcional)">
           <TextInput
-            value={odoStr}
-            onChangeText={(t) => setOdoStr(t.replace(/\D/g, ""))}
-            placeholder="0"
+            value={oilIntervalStr}
+            onChangeText={(t) => setOilIntervalStr(t.replace(/\D/g, ""))}
+            placeholder="Ex: 5000 (carro) ou 1000 (moto)"
             placeholderTextColor={colors.mutedForeground}
             keyboardType="number-pad"
             style={[
@@ -216,6 +293,24 @@ export default function VehicleFormScreen() {
               },
             ]}
           />
+          <View style={{ flexDirection: "row", gap: 8 }}>
+            {[1000, 3000, 5000, 10000].map((km) => (
+              <Pressable
+                key={km}
+                onPress={() => setOilIntervalStr(String(km))}
+                style={{
+                  paddingHorizontal: 12,
+                  paddingVertical: 6,
+                  borderRadius: 8,
+                  backgroundColor: colors.muted,
+                }}
+              >
+                <Text style={{ color: colors.foreground, fontFamily: "Inter_500Medium", fontSize: 12 }}>
+                  {km / 1000}k
+                </Text>
+              </Pressable>
+            ))}
+          </View>
         </Field>
 
         <Field label="Ícone">

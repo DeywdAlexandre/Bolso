@@ -3,14 +3,17 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Feather, Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
 import { useColors } from "@/hooks/useColors";
+import { toIsoDay } from "@/lib/format";
+import { mostUrgent, reminderLabel, reminderStatus } from "@/lib/vehicleReminders";
 import { computeVehicleStats, formatKm, formatKmPerLiter } from "@/lib/vehicleStats";
-import type { Fueling, OilChange, Vehicle, VehicleExpense } from "@/lib/types";
+import type { Fueling, OilChange, Vehicle, VehicleExpense, VehicleReminder } from "@/lib/types";
 
 interface VehiclesWidgetProps {
   vehicles: Vehicle[];
   fuelings: Fueling[];
   oilChanges: OilChange[];
   vehicleExpenses: VehicleExpense[];
+  vehicleReminders?: VehicleReminder[];
 }
 
 export function VehiclesWidget({
@@ -18,6 +21,7 @@ export function VehiclesWidget({
   fuelings,
   oilChanges,
   vehicleExpenses,
+  vehicleReminders = [],
 }: VehiclesWidgetProps) {
   const colors = useColors();
 
@@ -35,6 +39,7 @@ export function VehiclesWidget({
   };
 
   const activeVehicles = vehicles.slice(0, 2);
+  const today = toIsoDay(new Date());
 
   if (vehicles.length === 0) {
     return (
@@ -87,25 +92,31 @@ export function VehiclesWidget({
 
       {/* Lista de Veículos */}
       <View style={styles.vehiclesContainer}>
-        {vehicles.length === 0 ? (
-          <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
-            Nenhum veículo cadastrado. Adicione seu primeiro veículo.
-          </Text>
-        ) : (
-          <View style={styles.list}>
-            {activeVehicles.map((vehicle) => {
-              const stats = computeVehicleStats(vehicle, fuelings, oilChanges, vehicleExpenses);
-              const oilDetails = getOilStatusDetails(stats.oilStatus);
+        <View style={styles.list}>
+          {activeVehicles.map((vehicle) => {
+            const stats = computeVehicleStats(vehicle, fuelings, oilChanges, vehicleExpenses);
+            const oilDetails = getOilStatusDetails(stats.oilStatus);
+            const urgent = mostUrgent(
+              vehicleReminders.filter((r) => r.vehicleId === vehicle.id),
+              today,
+              stats.lastOdometer,
+            );
+            const urgentSt = urgent ? reminderStatus(urgent, today, stats.lastOdometer) : null;
+            const showUrgent = urgent && urgentSt && (urgentSt.state === "overdue" || urgentSt.state === "soon");
 
-              return (
-                <Pressable
-                  key={vehicle.id}
-                  onPress={() => router.push(`/vehicles` /* Redireciona para veículos */)}
-                  style={[styles.vehicleRow, { borderColor: colors.border }]}
-                >
+            return (
+              <Pressable
+                key={vehicle.id}
+                onPress={() => router.push(`/vehicle/${vehicle.id}`)}
+                style={({ pressed }) => [
+                  styles.vehicleCard,
+                  { borderColor: colors.border, opacity: pressed ? 0.85 : 1 },
+                ]}
+              >
+                <View style={styles.vehicleRowTop}>
                   <View style={styles.vehicleInfo}>
                     <View style={styles.vehicleNameRow}>
-                      <Ionicons name="car" size={18} color={colors.primary} />
+                      <Ionicons name="car" size={18} color={vehicle.color || colors.primary} />
                       <Text style={[styles.vehicleName, { color: colors.foreground }]} numberOfLines={1}>
                         {vehicle.name}
                       </Text>
@@ -134,11 +145,42 @@ export function VehiclesWidget({
                       </Text>
                     </View>
                   </View>
-                </Pressable>
-              );
-            })}
-          </View>
-        )}
+                </View>
+
+                <View style={styles.vehicleFooter}>
+                  {showUrgent ? (
+                    <Text
+                      numberOfLines={1}
+                      style={{
+                        flex: 1,
+                        fontSize: 11,
+                        fontFamily: "Inter_600SemiBold",
+                        color: urgentSt.state === "overdue" ? colors.destructive : colors.accent,
+                      }}
+                    >
+                      {urgent.title} · {reminderLabel(urgentSt, urgent)}
+                    </Text>
+                  ) : (
+                    <View style={{ flex: 1 }} />
+                  )}
+                  <Pressable
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      router.push(`/fueling/new?vehicleId=${vehicle.id}`);
+                    }}
+                    hitSlop={6}
+                    style={[styles.fuelQuickBtn, { backgroundColor: colors.primary + "16" }]}
+                  >
+                    <Feather name="droplet" size={12} color={colors.primary} />
+                    <Text style={{ color: colors.primary, fontSize: 11, fontFamily: "Inter_600SemiBold" }}>
+                      Abastecer
+                    </Text>
+                  </Pressable>
+                </View>
+              </Pressable>
+            );
+          })}
+        </View>
       </View>
     </View>
   );
@@ -198,13 +240,30 @@ const styles = StyleSheet.create({
   list: {
     gap: 12,
   },
-  vehicleRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
+  vehicleCard: {
     borderWidth: 1,
     borderRadius: 16,
     padding: 12,
+    gap: 10,
+  },
+  vehicleRowTop: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  vehicleFooter: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  fuelQuickBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
   },
   vehicleInfo: {
     flex: 1,

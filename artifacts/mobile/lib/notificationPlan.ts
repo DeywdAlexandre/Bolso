@@ -182,35 +182,48 @@ export function buildNotificationPlan(input: PlanInput, settings: NotificationSe
     }
   }
 
-  // Veículos: vencimentos (30 e 7 dias antes e no dia; atrasado, um aviso por abertura) e troca de óleo.
+  // Veículos: vencimentos (por data: 30/7/0 dias; por km ou atrasados: aviso na abertura) e troca de óleo.
   if (on.vehicles) {
     for (const v of input.vehicles) {
       const route = `/vehicle/${v.id}`;
+      const stats = computeVehicleStats(v, input.fuelings, input.oilChanges, input.vehicleExpenses);
       for (const r of input.vehicleReminders.filter((x) => x.vehicleId === v.id && !x.doneAt)) {
-        const st = reminderStatus(r, today);
+        const st = reminderStatus(r, today, stats.lastOdometer);
+        const datePart = r.dueDate ? ` (${formatDate(r.dueDate)})` : "";
         if (st.state === "overdue") {
           push({
             key: `vrem:${r.id}:overdue`,
             category: "vehicles",
             title: `${r.title} · ${v.name}`,
-            body: `${reminderLabel(st)} (${formatDate(r.dueDate)})`,
+            body: `${reminderLabel(st, r)}${datePart}`,
             at: nextOccurrence(now, hour),
             route,
           });
           continue;
         }
-        for (const offset of [30, 7, 0]) {
+        if (st.kmRemaining != null && st.kmRemaining <= 500) {
           push({
-            key: `vrem:${r.id}:${r.dueDate}:${offset}`,
+            key: `vrem:${r.id}:km`,
             category: "vehicles",
             title: `${r.title} · ${v.name}`,
-            body: `${whenLabel(offset)} (${formatDate(r.dueDate)})`,
-            at: atHour(addDays(r.dueDate, -offset), hour),
+            body: `${reminderLabel(st, r)} (alvo: ${r.dueKm?.toLocaleString("pt-BR")} km)`,
+            at: nextOccurrence(now, hour),
             route,
           });
         }
+        if (r.dueDate) {
+          for (const offset of [30, 7, 0]) {
+            push({
+              key: `vrem:${r.id}:${r.dueDate}:${offset}`,
+              category: "vehicles",
+              title: `${r.title} · ${v.name}`,
+              body: `${whenLabel(offset)} (${formatDate(r.dueDate)})`,
+              at: atHour(addDays(r.dueDate, -offset), hour),
+              route,
+            });
+          }
+        }
       }
-      const stats = computeVehicleStats(v, input.fuelings, input.oilChanges, input.vehicleExpenses);
       if (stats.oilStatus === "soon" || stats.oilStatus === "overdue") {
         push({
           key: `oil:${v.id}`,

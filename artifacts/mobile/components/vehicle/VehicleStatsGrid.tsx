@@ -1,7 +1,7 @@
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useColors } from "@/hooks/useColors";
-import { formatCurrency, formatDate } from "@/lib/format";
+import { formatCurrency } from "@/lib/format";
 import {
   formatKm,
   formatKmPerLiter,
@@ -12,6 +12,8 @@ interface VehicleStatsGridProps {
     avgKmPerLiter: number | null;
     recentKmPerLiter: number | null;
     avgCostPerKm: number | null;
+    totalCostPerKm?: number | null;
+    estimatedRangeKm?: number | null;
     totalKm: number;
     totalSpentAllTime: number;
   };
@@ -22,38 +24,42 @@ interface VehicleStatsGridProps {
 export function VehicleStatsGrid({ stats, monthSpent }: VehicleStatsGridProps) {
   return (
     <View style={{ gap: 10 }}>
-    <View style={styles.statsGrid}>
-      <BigStat
-        label="KM/L médio"
-        value={
-          stats.avgKmPerLiter != null
-            ? formatKmPerLiter(stats.avgKmPerLiter)
-            : "—"
-        }
-        sub={
-          stats.recentKmPerLiter != null && stats.recentKmPerLiter !== stats.avgKmPerLiter
-            ? `Último: ${formatKmPerLiter(stats.recentKmPerLiter)}`
-            : "Média geral"
-        }
-      />
-      <BigStat
-        label="R$ por km"
-        value={
-          stats.avgCostPerKm != null
-            ? formatCurrency(stats.avgCostPerKm)
-            : "—"
-        }
-        sub={
-          stats.totalKm > 0
-            ? `${formatKm(stats.totalKm)} km medidos`
-            : "Sem dados ainda"
-        }
-      />
-    </View>
-    <View style={styles.statsGrid}>
-      <BigStat label="Gasto no mês" value={formatCurrency(monthSpent)} sub="Combustível, óleo e extras" />
-      <BigStat label="Custo total" value={formatCurrency(stats.totalSpentAllTime)} sub="Desde o primeiro registro" />
-    </View>
+      <View style={styles.statsGrid}>
+        <BigStat
+          label="KM/L médio"
+          value={
+            stats.avgKmPerLiter != null
+              ? formatKmPerLiter(stats.avgKmPerLiter)
+              : "—"
+          }
+          sub={
+            stats.estimatedRangeKm != null
+              ? `Autonomia ~${formatKm(stats.estimatedRangeKm)} km`
+              : stats.recentKmPerLiter != null && stats.recentKmPerLiter !== stats.avgKmPerLiter
+                ? `Último: ${formatKmPerLiter(stats.recentKmPerLiter)}`
+                : "Média geral"
+          }
+        />
+        <BigStat
+          label="R$ por km"
+          value={
+            stats.avgCostPerKm != null
+              ? formatCurrency(stats.avgCostPerKm)
+              : "—"
+          }
+          sub={
+            stats.totalCostPerKm != null && stats.avgCostPerKm != null && stats.totalCostPerKm > stats.avgCostPerKm + 0.01
+              ? `Com manut.: ${formatCurrency(stats.totalCostPerKm)}/km`
+              : stats.totalKm > 0
+                ? `${formatKm(stats.totalKm)} km medidos`
+                : "Sem dados ainda"
+          }
+        />
+      </View>
+      <View style={styles.statsGrid}>
+        <BigStat label="Gasto no mês" value={formatCurrency(monthSpent)} sub="Combustível, óleo e extras" />
+        <BigStat label="Custo total" value={formatCurrency(stats.totalSpentAllTime)} sub="Desde o primeiro registro" />
+      </View>
     </View>
   );
 }

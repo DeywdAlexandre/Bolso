@@ -115,6 +115,7 @@ export default function VehiclesScreen() {
                       numberOfLines={1}
                     >
                       {FUEL_TYPE_LABELS[v.fuelType] ?? v.fuelType}
+                      {v.year ? ` · ${v.year}` : ""}
                       {v.plate ? ` · ${v.plate}` : ""}
                       {stats.lastOdometer != null
                         ? ` · ${formatKm(stats.lastOdometer)} km`
@@ -164,16 +165,21 @@ export default function VehiclesScreen() {
 
                 <OilStatusChip stats={stats} />
                 {(() => {
-                  const next = mostUrgent(vehicleReminders.filter((r) => r.vehicleId === v.id));
+                  const today = toIsoDay(new Date());
+                  const next = mostUrgent(
+                    vehicleReminders.filter((r) => r.vehicleId === v.id),
+                    today,
+                    stats.lastOdometer,
+                  );
                   if (!next) return null;
-                  const st = reminderStatus(next);
+                  const st = reminderStatus(next, today, stats.lastOdometer);
                   if (st.state === "ok") return null;
                   const color = st.state === "overdue" ? colors.destructive : colors.accent;
                   return (
                     <View style={[styles.reminderChip, { backgroundColor: color + "1f" }]}>
-                      <Feather name="calendar" size={13} color={color} />
+                      <Feather name={next.dueKm != null && !next.dueDate ? "tool" : "calendar"} size={13} color={color} />
                       <Text style={{ color, fontSize: 12, fontFamily: "Inter_600SemiBold" }} numberOfLines={1}>
-                        {next.title} {reminderLabel(st)}
+                        {next.title} · {reminderLabel(st, next)}
                       </Text>
                     </View>
                   );

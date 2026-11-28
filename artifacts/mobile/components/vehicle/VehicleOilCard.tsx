@@ -1,5 +1,6 @@
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Feather } from "@expo/vector-icons";
 import { IconCircle } from "@/components/IconCircle";
 import { useColors } from "@/hooks/useColors";
 import { formatDate } from "@/lib/format";
@@ -12,11 +13,20 @@ interface VehicleOilCardProps {
     lastOilChange: OilChange | null;
     nextOilChangeAt: number | null;
     kmRemainingOil: number | null;
+    oilProgress?: number | null;
   };
+  onRegisterOilChange?: () => void;
 }
 
-export function VehicleOilCard({ stats }: VehicleOilCardProps) {
+export function VehicleOilCard({ stats, onRegisterOilChange }: VehicleOilCardProps) {
   const colors = useColors();
+
+  const statusColor =
+    stats.oilStatus === "overdue"
+      ? colors.destructive
+      : stats.oilStatus === "soon"
+        ? colors.accent
+        : colors.primary;
 
   const oilColor =
     stats.oilStatus === "overdue"
@@ -24,6 +34,11 @@ export function VehicleOilCard({ stats }: VehicleOilCardProps) {
       : stats.oilStatus === "soon"
         ? colors.accent
         : colors.foreground;
+
+  const pct = stats.oilProgress != null ? Math.min(100, Math.max(0, Math.round(stats.oilProgress * 100))) : null;
+  const showQuickAction =
+    !!onRegisterOilChange &&
+    (stats.oilStatus === "overdue" || stats.oilStatus === "soon" || !stats.lastOilChange);
 
   return (
     <View
@@ -33,17 +48,7 @@ export function VehicleOilCard({ stats }: VehicleOilCardProps) {
       ]}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
-        <IconCircle
-          name="settings"
-          color={
-            stats.oilStatus === "overdue"
-              ? colors.destructive
-              : stats.oilStatus === "soon"
-                ? colors.accent
-                : colors.primary
-          }
-          size={40}
-        />
+        <IconCircle name="settings" color={statusColor} size={40} />
         <View style={{ flex: 1 }}>
           <Text style={[styles.oilTitle, { color: colors.foreground }]}>
             Próxima troca de óleo
@@ -59,27 +64,59 @@ export function VehicleOilCard({ stats }: VehicleOilCardProps) {
             </Text>
           )}
         </View>
+        {showQuickAction && (
+          <Pressable
+            onPress={onRegisterOilChange}
+            hitSlop={6}
+            style={({ pressed }) => [
+              styles.quickBtn,
+              { backgroundColor: statusColor + "1F", opacity: pressed ? 0.75 : 1 },
+            ]}
+          >
+            <Feather name="plus" size={13} color={statusColor} />
+            <Text style={{ color: statusColor, fontSize: 12, fontFamily: "Inter_600SemiBold" }}>
+              Trocar
+            </Text>
+          </Pressable>
+        )}
       </View>
 
       {stats.nextOilChangeAt != null ? (
-        <View style={styles.oilBigRow}>
-          <View>
-            <Text style={[styles.oilBigLabel, { color: colors.mutedForeground }]}>
-              Trocar em
-            </Text>
-            <Text style={[styles.oilBigValue, { color: colors.foreground }]}>
-              {formatKm(stats.nextOilChangeAt)} km
-            </Text>
+        <>
+          <View style={styles.oilBigRow}>
+            <View>
+              <Text style={[styles.oilBigLabel, { color: colors.mutedForeground }]}>
+                Trocar em
+              </Text>
+              <Text style={[styles.oilBigValue, { color: colors.foreground }]}>
+                {formatKm(stats.nextOilChangeAt)} km
+              </Text>
+            </View>
+            <View style={{ alignItems: "flex-end" }}>
+              <Text style={[styles.oilBigLabel, { color: colors.mutedForeground }]}>
+                {(stats.kmRemainingOil ?? 0) <= 0 ? "Atrasado" : "Faltam"}
+              </Text>
+              <Text style={[styles.oilBigValue, { color: oilColor }]}>
+                {formatKm(Math.abs(stats.kmRemainingOil ?? 0))} km
+              </Text>
+            </View>
           </View>
-          <View style={{ alignItems: "flex-end" }}>
-            <Text style={[styles.oilBigLabel, { color: colors.mutedForeground }]}>
-              {(stats.kmRemainingOil ?? 0) <= 0 ? "Atrasado" : "Faltam"}
-            </Text>
-            <Text style={[styles.oilBigValue, { color: oilColor }]}>
-              {formatKm(Math.abs(stats.kmRemainingOil ?? 0))} km
-            </Text>
-          </View>
-        </View>
+          {pct != null && (
+            <View style={styles.progressWrap}>
+              <View style={[styles.progressTrack, { backgroundColor: colors.muted }]}>
+                <View
+                  style={[
+                    styles.progressFill,
+                    { width: `${pct}%`, backgroundColor: statusColor },
+                  ]}
+                />
+              </View>
+              <Text style={[styles.progressPct, { color: colors.mutedForeground }]}>
+                {pct}% do intervalo
+              </Text>
+            </View>
+          )}
+        </>
       ) : null}
     </View>
   );
@@ -101,6 +138,14 @@ const styles = StyleSheet.create({
     fontFamily: "Inter_500Medium",
     marginTop: 2,
   },
+  quickBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+  },
   oilBigRow: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -116,5 +161,22 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontFamily: "Inter_700Bold",
     marginTop: 2,
+  },
+  progressWrap: {
+    gap: 6,
+  },
+  progressTrack: {
+    height: 7,
+    borderRadius: 4,
+    overflow: "hidden",
+  },
+  progressFill: {
+    height: "100%",
+    borderRadius: 4,
+  },
+  progressPct: {
+    fontSize: 11,
+    fontFamily: "Inter_500Medium",
+    textAlign: "right",
   },
 });

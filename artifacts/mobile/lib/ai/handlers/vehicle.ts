@@ -1,8 +1,9 @@
-import type { Fueling, OilChange, Vehicle, VehicleExpense } from "../../types";
+import { normalizeDateToNoonIso } from "../../format";
+import { computeFuelBreakdown } from "../../fuelComparison";
+import type { FuelUsed, Fueling, OilChange, TankStatus, Vehicle, VehicleExpense } from "../../types";
 import { computeVehicleStats } from "../../vehicleStats";
 import { buildVehicleStatsPayload } from "../vehiclePayload";
 import type { AddVehicleExpenseArgs } from "../toolTypes";
-import type { TankStatus } from "../../types";
 
 export function buildVehicleHandlers(deps: {
   vehicles: Vehicle[];
@@ -19,6 +20,7 @@ export function buildVehicleHandlers(deps: {
         id: v.id,
         name: v.name,
         plate: v.plate,
+        year: v.year,
         fuelType: v.fuelType,
       }));
       return { vehicles: list };
@@ -31,11 +33,13 @@ export function buildVehicleHandlers(deps: {
       odometer: number;
       date?: string;
       tankStatus?: TankStatus;
+      fuelUsed?: FuelUsed;
+      station?: string;
     }) {
       const vehicle = deps.vehicles.find(
         (v) =>
           v.name.toLowerCase().includes(args.vehicleName.toLowerCase()) ||
-          v.plate?.toLowerCase().includes(args.vehicleName.toLowerCase())
+          v.plate?.toLowerCase().includes(args.vehicleName.toLowerCase()),
       );
       if (!vehicle) return { ok: false, error: "Veículo não encontrado." };
 
@@ -44,9 +48,11 @@ export function buildVehicleHandlers(deps: {
         liters: args.liters,
         pricePerLiter: args.liters > 0 ? args.amount / args.liters : 0,
         odometer: args.odometer,
-        date: args.date || new Date().toISOString(),
+        date: args.date ? normalizeDateToNoonIso(args.date) : new Date().toISOString(),
         totalCost: args.amount,
         tankStatus: args.tankStatus || "partial",
+        fuelUsed: args.fuelUsed,
+        station: args.station?.trim() || undefined,
       });
 
       return { ok: true, fueling };
@@ -61,7 +67,7 @@ export function buildVehicleHandlers(deps: {
       const vehicle = deps.vehicles.find(
         (v) =>
           v.name.toLowerCase().includes(args.vehicleName.toLowerCase()) ||
-          v.plate?.toLowerCase().includes(args.vehicleName.toLowerCase())
+          v.plate?.toLowerCase().includes(args.vehicleName.toLowerCase()),
       );
       if (!vehicle) return { ok: false, error: "Veículo não encontrado." };
 
@@ -69,7 +75,7 @@ export function buildVehicleHandlers(deps: {
         vehicleId: vehicle.id,
         odometer: args.odometer,
         nextChangeKm: args.nextChangeOdometer,
-        date: args.date || new Date().toISOString(),
+        date: args.date ? normalizeDateToNoonIso(args.date) : new Date().toISOString(),
         notes: "Troca via IA",
       });
 
@@ -80,19 +86,21 @@ export function buildVehicleHandlers(deps: {
       const vehicle = deps.vehicles.find(
         (v) =>
           v.name.toLowerCase().includes(args.vehicleName.toLowerCase()) ||
-          v.plate?.toLowerCase().includes(args.vehicleName.toLowerCase())
+          v.plate?.toLowerCase().includes(args.vehicleName.toLowerCase()),
       );
       if (!vehicle) return { stats: null, error: "Veículo não encontrado." };
 
       const stats = computeVehicleStats(vehicle, deps.fuelings, deps.oilChanges, deps.vehicleExpenses);
-      return { stats: buildVehicleStatsPayload(vehicle, stats, args.limit) };
+      const myFuelings = deps.fuelings.filter((f) => f.vehicleId === vehicle.id);
+      const comparison = computeFuelBreakdown(myFuelings, stats.segments, vehicle.fuelType);
+      return { stats: buildVehicleStatsPayload(vehicle, stats, args.limit, comparison) };
     },
 
     async addVehicleExpense(args: AddVehicleExpenseArgs) {
       const vehicle = deps.vehicles.find(
         (v) =>
           v.name.toLowerCase().includes(args.vehicleName.toLowerCase()) ||
-          v.plate?.toLowerCase().includes(args.vehicleName.toLowerCase())
+          v.plate?.toLowerCase().includes(args.vehicleName.toLowerCase()),
       );
       if (!vehicle) return { ok: false, error: "Veículo não encontrado." };
 
@@ -101,7 +109,7 @@ export function buildVehicleHandlers(deps: {
         description: args.description,
         amount: args.amount,
         odometer: args.odometer,
-        date: args.date || new Date().toISOString(),
+        date: args.date ? normalizeDateToNoonIso(args.date) : new Date().toISOString(),
       });
 
       return { ok: true, expense };

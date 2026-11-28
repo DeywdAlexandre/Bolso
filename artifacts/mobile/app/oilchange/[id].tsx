@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Alert,
   Pressable,
@@ -12,9 +12,13 @@ import {
 import { Feather } from "@expo/vector-icons";
 import { router, Stack, useLocalSearchParams } from "expo-router";
 
+import { AccountMethodFields } from "@/components/accounts/AccountMethodFields";
 import { useAppData } from "@/contexts/AppDataContext";
+import { useSettings } from "@/contexts/SettingsContext";
+import { useAccountChoice } from "@/hooks/useAccountChoice";
 import { useColors } from "@/hooks/useColors";
 import { formatDate, todayIso } from "@/lib/format";
+import { formatKm } from "@/lib/vehicleStats";
 
 const OIL_EXPENSE_CATEGORY = "cat_transport";
 const DEFAULT_INTERVAL_KM = 5000;
@@ -42,7 +46,9 @@ export default function OilChangeFormScreen() {
 
   const {
     vehicles,
+    fuelings,
     oilChanges,
+    vehicleExpenses,
     addOilChange,
     updateOilChange,
     removeOilChange,
@@ -52,6 +58,7 @@ export default function OilChangeFormScreen() {
     transactions,
     categories,
   } = useAppData();
+  const { settings, updateSettings } = useSettings();
 
   const editing = useMemo(
     () => (!isNew ? oilChanges.find((o) => o.id === params.id) : null),
@@ -62,6 +69,20 @@ export default function OilChangeFormScreen() {
     editing?.vehicleId ?? params.vehicleId ?? vehicles[0]?.id ?? "";
 
   const [vehicleId, setVehicleId] = useState<string>(initialVehicleId);
+  const selectedVehicle = useMemo(
+    () => vehicles.find((v) => v.id === vehicleId),
+    [vehicles, vehicleId],
+  );
+
+  const lastOdometer = useMemo(() => {
+    const odos: number[] = [];
+    for (const f of fuelings) if (f.vehicleId === vehicleId) odos.push(f.odometer);
+    for (const o of oilChanges) if (o.vehicleId === vehicleId && o.id !== editing?.id) odos.push(o.odometer);
+    for (const e of vehicleExpenses) if (e.vehicleId === vehicleId && e.odometer) odos.push(e.odometer);
+    if (selectedVehicle?.initialOdometer) odos.push(selectedVehicle.initialOdometer);
+    return odos.length ? Math.max(...odos) : null;
+  }, [fuelings, oilChanges, vehicleExpenses, vehicleId, editing?.id, selectedVehicle]);
+
   const [date, setDate] = useState<string>(editing?.date ?? todayIso());
   const [odoStr, setOdoStr] = useState<string>(
     editing ? String(editing.odometer) : "",
@@ -69,7 +90,7 @@ export default function OilChangeFormScreen() {
   const [intervalStr, setIntervalStr] = useState<string>(
     editing
       ? String(Math.max(editing.nextChangeKm - editing.odometer, 0))
-      : String(DEFAULT_INTERVAL_KM),
+      : String(selectedVehicle?.defaultOilIntervalKm ?? DEFAULT_INTERVAL_KM),
   );
   const [costStr, setCostStr] = useState<string>(
     editing?.cost ? formatDecimal(editing.cost) : "",
@@ -78,6 +99,21 @@ export default function OilChangeFormScreen() {
   const [createExpense, setCreateExpense] = useState<boolean>(
     editing ? !!editing.expenseTransactionId : false,
   );
+
+  const linkedTx = editing?.expenseTransactionId
+    ? transactions.find((t) => t.id === editing.expenseTransactionId)
+    : undefined;
+  const { accountId, setAccountId, paymentMethod, setPaymentMethod } = useAccountChoice(
+    false,
+    linkedTx?.accountId,
+    linkedTx?.paymentMethod,
+  );
+
+  useEffect(() => {
+    if (!editing && selectedVehicle?.defaultOilIntervalKm) {
+      setIntervalStr(String(selectedVehicle.defaultOilIntervalKm));
+    }
+  }, [vehicleId, editing, selectedVehicle?.defaultOilIntervalKm]);
 
   const shiftDate = (days: number) => {
     const d = new Date(date);
@@ -102,8 +138,7 @@ export default function OilChangeFormScreen() {
     }
     const cost = parseDecimal(costStr);
 
-    const vehicle = vehicles.find((v) => v.id === vehicleId);
-    const vehicleName = vehicle?.name ?? "Veículo";
+    const vehicleName = selectedVehicle?.name ?? "Veículo";
     const description = `Troca de óleo · ${vehicleName}`;
     const cat =
       categories.find((c) => c.id === OIL_EXPENSE_CATEGORY)?.id ??
@@ -124,16 +159,29 @@ export default function OilChangeFormScreen() {
           date,
           categoryId: cat,
           type: "expense",
+          accountId,
+          paymentMethod,
         });
       } else {
-        const tx = await addTransaction({
-          type: "expense",
-          amount: cost,
-          categoryId: cat,
-          description,
-          date,
-        });
+        const tx = await addTransaction(
+          {
+            type: "expense",
+            amount: cost,
+            categoryId: cat,
+            description,
+            date,
+            accountId,
+            paymentMethod,
+          },
+          { useDefaultAccount: false },
+        );
         expenseTransactionId = tx.id;
+      }
+      if (!editing && accountId) {
+        await updateSettings({
+          lastAccountId: accountId,
+          lastPaymentMethod: paymentMethod ?? settings.lastPaymentMethod,
+        });
       }
     } else {
       if (
@@ -237,7 +285,7 @@ export default function OilChangeFormScreen() {
           <TextInput
             value={odoStr}
             onChangeText={(t) => setOdoStr(t.replace(/\D/g, ""))}
-            placeholder="Ex: 45230"
+            placeholder={lastOdometer != null ? `Ex: ${lastOdometer}` : "Ex: 45230"}
             placeholderTextColor={colors.mutedForeground}
             keyboardType="number-pad"
             style={[
@@ -245,6 +293,21 @@ export default function OilChangeFormScreen() {
               { backgroundColor: colors.card, color: colors.foreground, borderColor: colors.border },
             ]}
           />
+          {lastOdometer != null && (
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+              <Text style={{ color: colors.mutedForeground, fontSize: 11, fontFamily: "Inter_500Medium" }}>
+                Último odômetro: {formatKm(lastOdometer)} km
+              </Text>
+              <Pressable
+                onPress={() => setOdoStr(String(lastOdometer))}
+                style={[styles.quickBtn, { backgroundColor: colors.primary + "1F" }]}
+              >
+                <Text style={{ color: colors.primary, fontFamily: "Inter_600SemiBold", fontSize: 11 }}>
+                  Usar atual
+                </Text>
+              </Pressable>
+            </View>
+          )}
         </Field>
 
         <Field label="Trocar de novo após (km)">
@@ -259,8 +322,8 @@ export default function OilChangeFormScreen() {
               { backgroundColor: colors.card, color: colors.foreground, borderColor: colors.border },
             ]}
           />
-          <View style={{ flexDirection: "row", gap: 8 }}>
-            {[3000, 5000, 7500, 10000].map((km) => (
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+            {[1000, 3000, 5000, 7500, 10000].map((km) => (
               <Pressable
                 key={km}
                 onPress={() => setIntervalStr(String(km))}
@@ -306,7 +369,7 @@ export default function OilChangeFormScreen() {
           <TextInput
             value={notes}
             onChangeText={setNotes}
-            placeholder="Marca do óleo, oficina, etc"
+            placeholder="Marca do óleo, filtro, oficina..."
             placeholderTextColor={colors.mutedForeground}
             style={[
               styles.input,
@@ -343,6 +406,15 @@ export default function OilChangeFormScreen() {
             thumbColor={createExpense ? colors.primary : "#777"}
           />
         </View>
+
+        {createExpense && (
+          <AccountMethodFields
+            accountId={accountId}
+            onAccountChange={setAccountId}
+            paymentMethod={paymentMethod}
+            onPaymentMethodChange={setPaymentMethod}
+          />
+        )}
 
         <Pressable
           onPress={handleSubmit}
