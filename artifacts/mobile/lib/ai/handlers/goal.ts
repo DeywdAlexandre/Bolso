@@ -16,6 +16,8 @@ export function buildGoalHandlers(deps: {
   accounts?: Account[];
   defaultAccountId?: string;
   addGoal?: (g: Omit<Goal, "id" | "createdAt" | "currentAmount">) => Promise<Goal>;
+  updateGoal?: (id: string, patch: Partial<Goal>) => Promise<void>;
+  removeGoal?: (id: string) => Promise<void>;
   addGoalDeposit: (
     d: Omit<GoalDeposit, "id" | "createdAt" | "type"> & {
       type?: GoalDeposit["type"];
@@ -292,6 +294,60 @@ export function buildGoalHandlers(deps: {
       }
 
       return { ok: false, error: "Informe goalTitle, targetAmount ou monthlyAmount para simular." };
+    },
+
+    async updateGoal(args: {
+      goalTitle: string;
+      newName?: string;
+      targetAmount?: number;
+      monthlyAmount?: number;
+      months?: number;
+      yieldPctMonthly?: number;
+      notes?: string;
+    }) {
+      if (!deps.updateGoal) return { ok: false, error: "Edição de metas não configurada." };
+      const goal = deps.goals.find((g) =>
+        g.name.toLowerCase().includes((args.goalTitle ?? "").toLowerCase()),
+      );
+      if (!goal) {
+        return {
+          ok: false,
+          error: "Meta não encontrada.",
+          availableGoals: deps.goals.map((g) => g.name),
+        };
+      }
+      const patch: Partial<Goal> = {};
+      if (args.newName?.trim()) patch.name = args.newName.trim();
+      if (args.targetAmount !== undefined && args.targetAmount > 0) patch.targetAmount = args.targetAmount;
+      if (args.monthlyAmount !== undefined && args.monthlyAmount > 0) patch.monthlyAmount = args.monthlyAmount;
+      if (args.months !== undefined && args.months > 0) {
+        const d = new Date();
+        d.setMonth(d.getMonth() + Math.round(args.months));
+        patch.targetDate = d.toISOString();
+      }
+      if (args.yieldPctMonthly !== undefined && args.yieldPctMonthly >= 0) {
+        patch.isYielding = args.yieldPctMonthly > 0;
+        patch.estimatedYield = args.yieldPctMonthly;
+      }
+      if (args.notes !== undefined) patch.notes = args.notes.trim() || undefined;
+      await deps.updateGoal(goal.id, patch);
+      return { ok: true, goal: { ...goal, ...patch } };
+    },
+
+    async deleteGoal(args: { goalTitle: string }) {
+      if (!deps.removeGoal) return { ok: false, error: "Exclusão de metas não configurada." };
+      const goal = deps.goals.find((g) =>
+        g.name.toLowerCase().includes((args.goalTitle ?? "").toLowerCase()),
+      );
+      if (!goal) {
+        return {
+          ok: false,
+          error: "Meta não encontrada.",
+          availableGoals: deps.goals.map((g) => g.name),
+        };
+      }
+      await deps.removeGoal(goal.id);
+      return { ok: true, deleted: goal.name };
     },
   };
 }

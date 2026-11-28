@@ -1,4 +1,4 @@
-import type { TransactionType } from "../types";
+import type { AccountKind, TransactionType } from "../types";
 
 export type AddTransactionArgs = {
   type: TransactionType;
@@ -11,6 +11,18 @@ export type AddTransactionArgs = {
   paymentMethod?: string;
   /** Compra parcelada no cartão: em quantas vezes. `amount` é o valor TOTAL da compra. */
   installments?: number;
+};
+
+export type UpdateTransactionArgs = {
+  id?: string;
+  searchDescription?: string;
+  amount?: number;
+  description?: string;
+  category?: string;
+  type?: TransactionType;
+  date?: string;
+  account?: string;
+  paymentMethod?: string;
 };
 
 export type CardInvoiceArgs = {
@@ -44,6 +56,12 @@ export type SummaryArgs = {
   year?: number;
 };
 
+export type SpendingAnalysisArgs = {
+  mode?: "month" | "year";
+  month?: number;
+  year?: number;
+};
+
 export type AddRecurringArgs = {
   type: TransactionType;
   amount: number;
@@ -52,6 +70,45 @@ export type AddRecurringArgs = {
   dayOfMonth: number;
   account?: string;
   paymentMethod?: string;
+  isSubscription?: boolean;
+  autoApply?: boolean;
+};
+
+export type ManageRecurringArgs = {
+  id?: string;
+  description?: string;
+  action: "pause" | "resume" | "delete" | "update";
+  amount?: number;
+  dayOfMonth?: number;
+  autoApply?: boolean;
+  isSubscription?: boolean;
+};
+
+export type ApplyRecurringArgs = {
+  id?: string;
+  description?: string;
+};
+
+export type AddAccountArgs = {
+  name: string;
+  kind?: AccountKind;
+  balance?: number;
+  closingDay?: number;
+  dueDay?: number;
+  creditLimit?: number;
+  color?: string;
+};
+
+export type CorrectAccountBalanceArgs = {
+  account: string;
+  desiredBalance: number;
+};
+
+export type AddCategoryArgs = {
+  name: string;
+  type: TransactionType;
+  icon?: string;
+  color?: string;
 };
 
 export type DeleteTransactionArgs = {
@@ -65,4 +122,7 @@ export type AddVehicleExpenseArgs = {
   amount: number;
   odometer?: number;
   date?: string;
+  createTransaction?: boolean;
+  account?: string;
+  paymentMethod?: string;
 };

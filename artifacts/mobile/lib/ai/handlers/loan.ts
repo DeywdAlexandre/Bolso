@@ -1,7 +1,36 @@
 import type { Account, Loan, LoanContact, LoanPayment, PaymentMethod, Transaction } from "../../types";
-import { genId, toIsoDay } from "../../format";
+import { genId, normalizeDateToNoonIso, toIsoDay } from "../../format";
 import { parsePaymentMethod, resolveCashAccount } from "../../accounts";
+import { nextDue } from "../../loanDue";
+import { buildLoanChargeMessage, buildLoanReceiptMessage, sendWhatsAppOrShare } from "../../loanMessages";
 import { generateLoanReport as generatePDF } from "../../reports";
+
+function computeLoanSnapshot(loan: Loan, payments: LoanPayment[], today: Date) {
+  const paidPrincipal = payments.reduce((s, p) => s + p.principalPaid, 0);
+  const paidInterest = payments.reduce((s, p) => s + p.interestPaid, 0);
+  const totalPaid = paidPrincipal + paidInterest;
+  const remainingPrincipal = Math.max(0, loan.principalAmount - paidPrincipal);
+  const isMonthly = loan.type === "monthly_interest";
+  const contractedInterest = (loan.principalAmount * loan.interestRate) / 100;
+  const currentMonthInterest = isMonthly
+    ? (remainingPrincipal * loan.interestRate) / 100
+    : Math.max(0, contractedInterest - paidInterest);
+  const totalContracted = loan.principalAmount + contractedInterest;
+  const totalRemaining =
+    loan.status === "completed"
+      ? 0
+      : Math.max(0, isMonthly ? remainingPrincipal + currentMonthInterest : totalContracted - totalPaid);
+  const due = nextDue(loan, payments, today);
+  return {
+    paidPrincipal,
+    paidInterest,
+    totalPaid,
+    remainingPrincipal,
+    currentMonthInterest,
+    totalRemaining,
+    due,
+  };
+}
 
 export function buildLoanHandlers(deps: {
   loanContacts: LoanContact[];
@@ -13,26 +42,47 @@ export function buildLoanHandlers(deps: {
   addTransactionRaw: (t: Transaction) => Promise<void>;
   accounts?: Account[];
   defaultAccountId?: string;
+  pixKey?: string;
 }) {
   return {
-    async addLoanContact(args: { name: string }) {
-      const contact = await deps.addLoanContact({ name: args.name });
+    async addLoanContact(args: { name: string; phone?: string }) {
+      const contact = await deps.addLoanContact({
+        name: args.name.trim(),
+        phone: args.phone?.trim() || undefined,
+      });
       return { ok: true, contact };
     },
 
     async listLoanContacts() {
+      const today = new Date();
       const result = deps.loanContacts.map((c) => {
         const cLoans = deps.loans.filter((l) => l.contactId === c.id);
-        let balance = 0;
+        let toReceive = 0;
+        let toPay = 0;
+        let overdueCount = 0;
+        let nextDueDate: string | null = null;
+
         cLoans.forEach((l) => {
+          if (l.status === "completed") return;
           const lPayments = deps.loanPayments.filter((p) => p.loanId === l.id);
-          const paid = lPayments.reduce((s, p) => s + p.amount, 0);
-          const interest = (l.principalAmount * l.interestRate) / 100;
-          const total = l.principalAmount + interest;
-          if (l.direction === "lend") balance += total - paid;
-          else balance -= total - paid;
+          const snap = computeLoanSnapshot(l, lPayments, today);
+          if (l.direction === "lend") toReceive += snap.totalRemaining;
+          else toPay += snap.totalRemaining;
+          if (snap.due) {
+            if (snap.due.status === "overdue") overdueCount++;
+            if (!nextDueDate || snap.due.dueDate < nextDueDate) nextDueDate = snap.due.dueDate;
+          }
         });
-        return { name: c.name, balance };
+
+        return {
+          name: c.name,
+          phone: c.phone ?? null,
+          balance: toReceive - toPay,
+          toReceive,
+          toPay,
+          overdueCount,
+          nextDueDate,
+        };
       });
       return { contacts: result };
     },
@@ -42,19 +92,21 @@ export function buildLoanHandlers(deps: {
       direction: "lend" | "borrow";
       type: "monthly_interest" | "fixed_installments";
       amount: number;
-      interestRate: number;
+      interestRate?: number;
       description: string;
       installmentsCount?: number;
+      startDate?: string;
     }) {
       const contact = deps.loanContacts.find(
         (c) =>
           c.name.toLowerCase().includes(args.contactName.toLowerCase()) ||
-          args.contactName.toLowerCase().includes(c.name.toLowerCase())
+          args.contactName.toLowerCase().includes(c.name.toLowerCase()),
       );
       if (!contact) {
         return {
           ok: false,
           error: "Pessoa não encontrada. Você precisa adicionar o contato primeiro usando add_loan_contact.",
+          availableContacts: deps.loanContacts.map((c) => c.name),
         };
       }
 
@@ -64,51 +116,66 @@ export function buildLoanHandlers(deps: {
         type: args.type,
         description: args.description,
         principalAmount: args.amount,
-        interestRate: args.interestRate,
+        interestRate: args.interestRate ?? 0,
         installmentsCount: args.installmentsCount,
-        startDate: new Date().toISOString(),
+        startDate: args.startDate ? normalizeDateToNoonIso(args.startDate) : new Date().toISOString(),
       });
-      return { ok: true, loan };
+      return { ok: true, contact: contact.name, loan };
     },
 
-    async listLoans(args: { contactName?: string }) {
+    async listLoans(args: { contactName?: string; onlyOverdue?: boolean }) {
+      const today = new Date();
       let filteredLoans = deps.loans;
       if (args.contactName) {
         const contact = deps.loanContacts.find((c) =>
-          c.name.toLowerCase().includes(args.contactName!.toLowerCase())
+          c.name.toLowerCase().includes(args.contactName!.toLowerCase()),
         );
         if (contact) {
           filteredLoans = filteredLoans.filter((l) => l.contactId === contact.id);
         }
       }
 
-      const result = filteredLoans.map((l) => {
+      let result = filteredLoans.map((l) => {
         const contact = deps.loanContacts.find((c) => c.id === l.contactId);
         const payments = deps.loanPayments.filter((p) => p.loanId === l.id);
-        const paid = payments.reduce((s, p) => s + p.amount, 0);
-        const interest = (l.principalAmount * l.interestRate) / 100;
-        const total = l.principalAmount + interest;
+        const snap = computeLoanSnapshot(l, payments, today);
         return {
           id: l.id,
           contactName: contact?.name || "Desconhecido",
+          phone: contact?.phone ?? null,
           description: l.description,
-          amount: l.principalAmount,
-          balance: total - paid,
+          status: l.status ?? "active",
+          type: l.type,
           direction: l.direction,
+          amount: l.principalAmount,
+          interestRate: l.interestRate,
+          installmentsCount: l.installmentsCount ?? null,
+          totalPaid: snap.totalPaid,
+          remainingPrincipal: snap.remainingPrincipal,
+          currentMonthInterest: snap.currentMonthInterest,
+          balance: snap.totalRemaining,
+          nextDueDate: snap.due?.dueDate ?? null,
+          dueStatus: snap.due?.status ?? null,
+          daysOverdue: snap.due?.daysOverdue ?? 0,
+          overdueCount: snap.due?.overdueCount ?? 0,
         };
       });
+
+      if (args.onlyOverdue) {
+        result = result.filter((r) => r.dueStatus === "overdue");
+      }
       return { loans: result };
     },
 
     async addLoanPayment(args: { loanDescription: string; amount: number; addToExtrat?: boolean; account?: string; paymentMethod?: string }) {
       const loan = deps.loans.find((l) =>
-        l.description.toLowerCase().includes(args.loanDescription.toLowerCase())
+        l.description.toLowerCase().includes(args.loanDescription.toLowerCase()),
       );
       if (!loan) return { ok: false, error: "Empréstimo não encontrado. Verifique a descrição." };
 
       const payments = deps.loanPayments.filter((p) => p.loanId === loan.id);
       const paidPrincipal = payments.reduce((s, p) => s + p.principalPaid, 0);
-      const remainingPrincipal = loan.principalAmount - paidPrincipal;
+      const remainingPrincipal = Math.max(0, loan.principalAmount - paidPrincipal);
       const currentInterest = (remainingPrincipal * loan.interestRate) / 100;
 
       const interestToPay = Math.min(args.amount, currentInterest);
@@ -154,9 +221,82 @@ export function buildLoanHandlers(deps: {
       return { ok: true, payment, account: accountName ?? null };
     },
 
+    async sendLoanMessage(args: {
+      loanDescription?: string;
+      contactName?: string;
+      mode?: "charge" | "receipt";
+      openWhatsApp?: boolean;
+    }) {
+      const today = new Date();
+      let loan: Loan | undefined;
+      if (args.loanDescription?.trim()) {
+        const q = args.loanDescription.trim().toLowerCase();
+        loan = deps.loans.find((l) => l.description.toLowerCase().includes(q));
+      }
+      if (!loan && args.contactName?.trim()) {
+        const cq = args.contactName.trim().toLowerCase();
+        const contact = deps.loanContacts.find((c) => c.name.toLowerCase().includes(cq));
+        if (contact) {
+          loan = deps.loans.find((l) => l.contactId === contact.id && l.status !== "completed")
+            ?? deps.loans.find((l) => l.contactId === contact.id);
+        }
+      }
+      if (!loan) return { ok: false, error: "Empréstimo não encontrado. Informe loanDescription ou contactName." };
+
+      const contact = deps.loanContacts.find((c) => c.id === loan!.contactId);
+      if (!contact) return { ok: false, error: "Contato vinculado ao empréstimo não encontrado." };
+
+      const payments = deps.loanPayments
+        .filter((p) => p.loanId === loan!.id)
+        .sort((a, b) => b.date.localeCompare(a.date));
+      const snap = computeLoanSnapshot(loan, payments, today);
+
+      const mode = args.mode === "receipt" ? "receipt" : "charge";
+      let message: string;
+      if (mode === "receipt") {
+        const lastPayment = payments[0];
+        if (!lastPayment) {
+          return { ok: false, error: "Este empréstimo ainda não possui pagamentos registrados para gerar recibo." };
+        }
+        message = buildLoanReceiptMessage({
+          contact,
+          loan,
+          payment: lastPayment,
+          remainingAfter: snap.totalRemaining,
+        });
+      } else {
+        message = buildLoanChargeMessage({
+          contact,
+          loan,
+          totalPaid: snap.totalPaid,
+          totalRemaining: snap.totalRemaining,
+          nextDueDate: snap.due?.dueDate ?? null,
+          pixKey: deps.pixKey,
+        });
+      }
+
+      const opened = args.openWhatsApp !== false;
+      if (opened) {
+        try {
+          await sendWhatsAppOrShare(contact.phone, message);
+        } catch {
+          // Em ambiente sem UI/teste, ainda devolve a mensagem pronta
+        }
+      }
+
+      return {
+        ok: true,
+        mode,
+        contact: contact.name,
+        hasPhone: !!contact.phone,
+        includedPixKey: !!(mode === "charge" && deps.pixKey && loan.direction === "lend"),
+        message,
+      };
+    },
+
     async generateLoanReport(args: { loanDescription: string }) {
       const loan = deps.loans.find((l) =>
-        l.description.toLowerCase().includes(args.loanDescription.toLowerCase())
+        l.description.toLowerCase().includes(args.loanDescription.toLowerCase()),
       );
       if (!loan) return { ok: false, error: "Empréstimo não encontrado." };
 

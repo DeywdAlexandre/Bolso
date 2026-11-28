@@ -7,6 +7,7 @@ import type {
   Goal,
   GoalDeposit,
   Loan,
+  LoanContact,
   LoanPayment,
   OilChange,
   Recurring,
@@ -22,6 +23,7 @@ import { computeBudgetProgress } from "../../budgets";
 import { computeCashflowForecast } from "../../cashflowForecast";
 import { toIsoDay } from "../../format";
 import { computeGoalSummary } from "../../goals";
+import { nextDue } from "../../loanDue";
 import { isRecurringAppliedInMonth } from "../../recurring";
 import { monthInsights } from "../../shifts";
 import { summarizeShiftSwaps, summarizeUnpaidShifts } from "../../shiftSwaps";
@@ -34,6 +36,7 @@ export function buildBriefingHandlers(deps: {
   recurring: Recurring[];
   loans: Loan[];
   loanPayments?: LoanPayment[];
+  loanContacts?: LoanContact[];
   goals: Goal[];
   goalDeposits?: GoalDeposit[];
   budgets?: CategoryBudget[];
@@ -79,8 +82,23 @@ export function buildBriefingHandlers(deps: {
         }
       });
 
-      // 3. Empréstimos ativos e com saldo pendente
-      const activeLoans = deps.loans.filter((l) => l.status === "active" || l.status === undefined);
+      // 3. Empréstimos ativos com vencimento e atrasos reais
+      const activeLoans = deps.loans
+        .filter((l) => l.status === "active" || l.status === undefined)
+        .map((l) => {
+          const contact = (deps.loanContacts ?? []).find((c) => c.id === l.contactId);
+          const due = nextDue(l, deps.loanPayments ?? [], now);
+          return {
+            contactName: contact?.name ?? null,
+            description: l.description,
+            amount: l.principalAmount,
+            type: l.direction === "lend" ? "Emprestado para alguém" : "Devendo para alguém",
+            nextDueDate: due?.dueDate ?? null,
+            dueStatus: due?.status ?? null,
+            daysOverdue: due?.daysOverdue ?? 0,
+            dueAmount: due?.amount ?? null,
+          };
+        });
 
       // 4. Metas de economia com sugestão mensal e progresso
       const goalsSummary = deps.goals.map((g) => {
@@ -210,11 +228,8 @@ export function buildBriefingHandlers(deps: {
               type: b.type === "income" ? "Recebimento" : "Pagamento",
             })),
           },
-          loans: activeLoans.map((l) => ({
-            description: l.description,
-            amount: l.principalAmount,
-            type: l.direction === "lend" ? "Emprestado para alguém" : "Devendo para alguém",
-          })),
+          loans: activeLoans,
+          overdueLoansCount: activeLoans.filter((l) => l.dueStatus === "overdue").length,
           goals: goalsSummary,
         },
       };
