@@ -1,5 +1,5 @@
 import { buildRecurringTransaction } from "@/lib/recurring";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { genId } from "@/lib/format";
 import { saveJson, STORAGE_KEYS, loadJson } from "@/lib/storage";
 import { DEFAULT_CATEGORIES } from "@/lib/categories";
@@ -11,6 +11,8 @@ export function useTransactionsState({ defaultAccountId }: { defaultAccountId?: 
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [recurring, setRecurring] = useState<Recurring[]>([]);
   const [categories, setCategories] = useState<Category[]>(DEFAULT_CATEGORIES);
+  const recurringRef = useRef<Recurring[]>([]);
+  recurringRef.current = recurring;
 
   // Carregamento inicial do armazenamento local
   useEffect(() => {
@@ -29,6 +31,7 @@ export function useTransactionsState({ defaultAccountId }: { defaultAccountId?: 
       });
 
       setTransactions(tx);
+      recurringRef.current = rc;
       setRecurring(rc);
       setCategories(mergedCats);
       setReady(true);
@@ -76,10 +79,20 @@ export function useTransactionsState({ defaultAccountId }: { defaultAccountId?: 
     });
   }, []);
 
+  const removeTransactionsByImportId = useCallback(async (importId: string) => {
+    setTransactions((prev) => {
+      const next = prev.filter((t) => t.importId !== importId);
+      if (next.length === prev.length) return prev;
+      void saveJson(STORAGE_KEYS.transactions, next);
+      return next;
+    });
+  }, []);
+
   const addRecurringRaw = useCallback(async (r: Recurring) => {
     const rWithUpdate = r.updatedAt ? r : { ...r, updatedAt: r.createdAt };
     setRecurring((prev) => {
       const next = [rWithUpdate, ...prev];
+      recurringRef.current = next;
       void saveJson(STORAGE_KEYS.recurring, next);
       return next;
     });
@@ -106,6 +119,7 @@ export function useTransactionsState({ defaultAccountId }: { defaultAccountId?: 
     const now = new Date().toISOString();
     setRecurring((prev) => {
       const next = prev.map((r) => (r.id === id ? { ...r, ...patch, updatedAt: now } : r));
+      recurringRef.current = next;
       void saveJson(STORAGE_KEYS.recurring, next);
       return next;
     });
@@ -114,33 +128,33 @@ export function useTransactionsState({ defaultAccountId }: { defaultAccountId?: 
   const removeRecurring = useCallback(async (id: string) => {
     setRecurring((prev) => {
       const next = prev.filter((r) => r.id !== id);
+      recurringRef.current = next;
       void saveJson(STORAGE_KEYS.recurring, next);
       return next;
     });
   }, []);
 
   const applyRecurring = useCallback(async (id: string) => {
-    setRecurring((prevRec) => {
-      const r = prevRec.find((x) => x.id === id);
-      if (!r) return prevRec;
+    const r = recurringRef.current.find((x) => x.id === id);
+    if (!r) return;
 
-      const built = buildRecurringTransaction(r, new Date(), defaultAccountId);
-      if (!built) return prevRec;
-      const { tx, appliedAt } = built;
-      const nowIso = tx.createdAt;
+    const built = buildRecurringTransaction(r, new Date(), defaultAccountId);
+    if (!built) return;
+    const { tx, appliedAt } = built;
+    const nowIso = tx.createdAt;
 
-      setTransactions((prevTx) => {
-        const nextTx = [tx, ...prevTx];
-        void saveJson(STORAGE_KEYS.transactions, nextTx);
-        return nextTx;
-      });
+    const nextRec = recurringRef.current.map((item) =>
+      item.id === id ? { ...item, lastApplied: appliedAt, updatedAt: nowIso } : item
+    );
+    recurringRef.current = nextRec;
+    setRecurring(nextRec);
 
-      const nextRec = prevRec.map((item) =>
-        item.id === id ? { ...item, lastApplied: appliedAt, updatedAt: nowIso } : item
-      );
-      void saveJson(STORAGE_KEYS.recurring, nextRec);
-      return nextRec;
+    setTransactions((prevTx) => {
+      const nextTx = [tx, ...prevTx];
+      void saveJson(STORAGE_KEYS.transactions, nextTx);
+      return nextTx;
     });
+    await saveJson(STORAGE_KEYS.recurring, nextRec);
   }, [defaultAccountId]);
 
   const addCategory = useCallback(async (input: Omit<Category, "id">) => {
@@ -167,6 +181,7 @@ export function useTransactionsState({ defaultAccountId }: { defaultAccountId?: 
   // Métodos de limpeza e importação de estado
   const clearState = useCallback(async () => {
     setTransactions([]);
+    recurringRef.current = [];
     setRecurring([]);
     setCategories(DEFAULT_CATEGORIES);
     await Promise.all([
@@ -186,6 +201,7 @@ export function useTransactionsState({ defaultAccountId }: { defaultAccountId?: 
       await saveJson(STORAGE_KEYS.transactions, data.transactions);
     }
     if (data.recurring) {
+      recurringRef.current = data.recurring;
       setRecurring(data.recurring);
       await saveJson(STORAGE_KEYS.recurring, data.recurring);
     }
@@ -201,7 +217,7 @@ export function useTransactionsState({ defaultAccountId }: { defaultAccountId?: 
     }
   }, []);
 
-  return {
+  return useMemo(() => ({
     ready,
     transactions,
     recurring,
@@ -210,6 +226,7 @@ export function useTransactionsState({ defaultAccountId }: { defaultAccountId?: 
     addTransaction,
     updateTransaction,
     removeTransaction,
+    removeTransactionsByImportId,
     addRecurringRaw,
     addRecurring,
     updateRecurring,
@@ -219,5 +236,24 @@ export function useTransactionsState({ defaultAccountId }: { defaultAccountId?: 
     removeCategory,
     clearState,
     importState,
-  };
+  }), [
+    ready,
+    transactions,
+    recurring,
+    categories,
+    addTransactionRaw,
+    addTransaction,
+    updateTransaction,
+    removeTransaction,
+    removeTransactionsByImportId,
+    addRecurringRaw,
+    addRecurring,
+    updateRecurring,
+    removeRecurring,
+    applyRecurring,
+    addCategory,
+    removeCategory,
+    clearState,
+    importState,
+  ]);
 }

@@ -3,6 +3,7 @@ import { Animated } from "react-native";
 import { useAppData } from "@/contexts/AppDataContext";
 import type { Period } from "@/components/PeriodSelector";
 import { getRecentTransactions } from "@/lib/format";
+import { isRecurringAppliedInMonth } from "@/lib/recurring";
 
 export function useDashboard() {
   const {
@@ -64,12 +65,7 @@ export function useDashboard() {
     const year = now.getFullYear();
     
     return recurring
-      .filter((r) => {
-        if (!r.active) return false;
-        const last = r.lastApplied ? new Date(r.lastApplied) : null;
-        const alreadyApplied = last && last.getMonth() === month && last.getFullYear() === year;
-        return !alreadyApplied;
-      })
+      .filter((r) => r.active && !isRecurringAppliedInMonth(r, month, year))
       .sort((a, b) => a.dayOfMonth - b.dayOfMonth)
       .slice(0, 5);
   }, [recurring]);

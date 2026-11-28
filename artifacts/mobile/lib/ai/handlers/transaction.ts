@@ -1,7 +1,7 @@
 import { findAccount, parsePaymentMethod, validateTransfer, type BalanceSummary } from "../../accounts";
 import { planInstallments } from "../../cards";
 import type { Account, Category, PaymentMethod, Recurring, Transaction, TransactionType, Transfer } from "../../types";
-import { genId, getRecentTransactions, todayIso, toIsoDay } from "../../format";
+import { genId, getRecentTransactions, isoDayOf, normalizeDateToNoonIso, todayIso, toIsoDay } from "../../format";
 import type {
   AddTransactionArgs,
   ListTransactionsArgs,
@@ -76,7 +76,7 @@ export function buildTransactionHandlers(deps: {
           .join(", ");
         return { ok: false, error: `Categoria não encontrada. Categorias de ${args.type === "income" ? "entrada" : "gasto"}: ${list}` };
       }
-      const date = args.date ? new Date(args.date).toISOString() : todayIso();
+      const date = args.date ? normalizeDateToNoonIso(args.date) : todayIso();
       const where = resolveAccountAndMethod(args.account, args.paymentMethod);
       if (where.error) return { ok: false, error: where.error };
       const onCard = deps.accounts.find((a) => a.id === where.accountId)?.kind === "card";
@@ -90,7 +90,7 @@ export function buildTransactionHandlers(deps: {
         }
         const groupId = "ig_" + genId();
         const baseName = args.description?.trim() || cat.name;
-        const day = toIsoDay(new Date(date));
+        const day = args.date ? isoDayOf(args.date) || isoDayOf(date) : isoDayOf(date);
         const created: Transaction[] = [];
         for (const p of planInstallments(args.amount, count, day)) {
           const part: Transaction = {
@@ -99,7 +99,7 @@ export function buildTransactionHandlers(deps: {
             amount: p.amount,
             categoryId: cat.id,
             description: `${baseName} (${p.index}/${p.total})`,
-            date: new Date(`${p.date}T12:00:00`).toISOString(),
+            date: normalizeDateToNoonIso(p.date),
             accountId: where.accountId,
             paymentMethod: "credit",
             installmentGroupId: groupId,
@@ -139,7 +139,7 @@ export function buildTransactionHandlers(deps: {
         fromAccountId: from.id,
         toAccountId: to.id,
         amount: args.amount,
-        date: args.date ? new Date(args.date).toISOString() : todayIso(),
+        date: args.date ? normalizeDateToNoonIso(args.date) : todayIso(),
         note: args.note?.trim() || undefined,
       });
       return { ok: true, transfer, from: from.name, to: to.name };

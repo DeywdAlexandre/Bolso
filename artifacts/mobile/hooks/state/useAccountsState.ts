@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { genId, toIsoDay } from "@/lib/format";
 import { loadJson, saveJson, STORAGE_KEYS } from "@/lib/storage";
@@ -147,7 +147,7 @@ export function useAccountsState() {
     await saveJson(STORAGE_KEYS.transfers, []);
   }, []);
 
-  return {
+  return useMemo(() => ({
     ready,
     accounts,
     transfers,
@@ -161,5 +161,19 @@ export function useAccountsState() {
     removeTransfer,
     importState,
     clearState,
-  };
+  }), [
+    ready,
+    accounts,
+    transfers,
+    cardImports,
+    addCardImport,
+    removeCardImport,
+    addAccount,
+    updateAccount,
+    addTransfer,
+    updateTransfer,
+    removeTransfer,
+    importState,
+    clearState,
+  ]);
 }

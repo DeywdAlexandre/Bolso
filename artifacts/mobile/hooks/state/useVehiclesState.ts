@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { genId } from "@/lib/format";
 import { saveJson, STORAGE_KEYS, loadJson } from "@/lib/storage";
 import type { Vehicle, Fueling, OilChange, VehicleExpense, VehicleReminder, Transaction } from "@/lib/types";
@@ -246,7 +246,7 @@ export function useVehiclesState({ addTransaction, removeTransaction }: UseVehic
     }
   }, []);
 
-  return {
+  return useMemo(() => ({
     ready,
     vehicles,
     fuelings,
@@ -269,5 +269,28 @@ export function useVehiclesState({ addTransaction, removeTransaction }: UseVehic
     removeVehicleExpense,
     clearState,
     importState,
-  };
+  }), [
+    ready,
+    vehicles,
+    fuelings,
+    oilChanges,
+    vehicleExpenses,
+    vehicleReminders,
+    addVehicleReminder,
+    updateVehicleReminder,
+    removeVehicleReminder,
+    addVehicle,
+    updateVehicle,
+    removeVehicle,
+    addFueling,
+    updateFueling,
+    removeFueling,
+    addOilChange,
+    updateOilChange,
+    removeOilChange,
+    addVehicleExpense,
+    removeVehicleExpense,
+    clearState,
+    importState,
+  ]);
 }

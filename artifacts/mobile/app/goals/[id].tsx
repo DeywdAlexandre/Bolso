@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAppData } from "@/contexts/AppDataContext";
 import { useColors } from "@/hooks/useColors";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, formatDate } from "@/lib/format";
 
 export default function GoalDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -179,7 +179,7 @@ export default function GoalDetailScreen() {
               <Feather name={item.type === "yield" ? "trending-up" : "arrow-down"} size={14} color={item.type === "yield" ? colors.income : colors.primary} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={[styles.depositDate, { color: colors.mutedForeground }]}>{new Date(item.date).toLocaleDateString("pt-BR")}</Text>
+              <Text style={[styles.depositDate, { color: colors.mutedForeground }]}>{formatDate(item.date)}</Text>
               <Text style={[styles.depositNote, { color: colors.foreground }]}>{item.type === "yield" ? "Rendimento do Banco" : "Depósito Realizado"}</Text>
             </View>
             <Text style={[styles.depositAmount, { color: item.type === "yield" ? colors.income : colors.foreground }]}>

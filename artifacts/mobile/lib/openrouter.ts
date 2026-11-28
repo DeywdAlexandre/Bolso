@@ -49,8 +49,18 @@ function toApiMessages(messages: ChatMessage[]): OpenRouterMessage[] {
   });
 }
 
-/** POST em /chat/completions com cabeçalhos e tratamento de erros em português. */
-async function postChat(apiKey: string, body: Record<string, unknown>, model: string): Promise<Response> {
+const DEFAULT_CHAT_TIMEOUT_MS = 45_000;
+const FILE_ANALYSIS_TIMEOUT_MS = 90_000;
+
+/** POST em /chat/completions com cabeçalhos, timeout e tratamento de erros em português. */
+async function postChat(
+  apiKey: string,
+  body: Record<string, unknown>,
+  model: string,
+  timeoutMs = DEFAULT_CHAT_TIMEOUT_MS,
+): Promise<Response> {
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
   let response: Response;
   try {
     response = (await fetch("https://openrouter.ai/api/v1/chat/completions", {
@@ -61,11 +71,19 @@ async function postChat(apiKey: string, body: Record<string, unknown>, model: st
         "X-Title": "Prisma",
       },
       body: JSON.stringify(body),
+      signal: controller?.signal,
     })) as unknown as Response;
   } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new OpenRouterError(
+        `Tempo esgotado (${Math.round(timeoutMs / 1000)}s) ao aguardar resposta da IA. Tente novamente.`,
+      );
+    }
     throw new OpenRouterError(
       err instanceof Error ? err.message : "Erro de rede ao contactar OpenRouter.",
     );
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 
   if (!response.ok) {
@@ -164,6 +182,7 @@ export async function completeWithFile(params: {
       messages: [{ role: "user", content: [{ type: "text", text: prompt }, attachment] }],
     },
     model,
+    FILE_ANALYSIS_TIMEOUT_MS,
   );
   const data = (await response.json()) as { choices?: { message?: { content?: string | null } }[] };
   return (data.choices?.[0]?.message?.content ?? "").toString();

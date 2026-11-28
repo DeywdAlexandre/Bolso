@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { addDaysIso, formatDate, fromIsoDay, getRecentTransactions, isSameMonth, isSameYear, localDayStart, parseAmountInput, toIsoDay } from "./format";
+import { addDaysIso, formatDate, formatDateLong, fromIsoDay, getRecentTransactions, isSameMonth, isSameYear, isoDayOf, localDayStart, normalizeDateToNoonIso, parseAmountInput, toIsoDay } from "./format";
 import { roundMoney, sumMoney } from "./money";
 
 describe("format", () => {
@@ -14,6 +14,9 @@ describe("format", () => {
     expect(toIsoDay(fromIsoDay("2026-03-01"))).toBe("2026-03-01");
     expect(addDaysIso("2026-02-28", 1)).toBe("2026-03-01");
     expect(addDaysIso("2026-12-31", 1)).toBe("2027-01-01");
+    expect(isoDayOf("2026-05-01")).toBe("2026-05-01");
+    expect(isoDayOf("2026-05-01T00:00:00.000Z")).toBe("2026-05-01");
+    expect(isoDayOf(normalizeDateToNoonIso("2026-05-01"))).toBe("2026-05-01");
   });
 });
 
@@ -39,10 +42,13 @@ describe("formatDate", () => {
   it("data sem hora mostra o mesmo dia em qualquer fuso", () => {
     expect(formatDate("2026-09-10")).toBe("10/09/2026");
     expect(formatDate("2026-01-01")).toBe("01/01/2026");
+    expect(formatDateLong("2026-09-10")).toBe("10 de setembro de 2026");
+    expect(formatDateLong("2026-01-01")).toBe("1 de janeiro de 2026");
   });
   it("data com hora continua funcionando", () => {
     expect(formatDate("2026-09-10T15:00:00")).toBe("10/09/2026");
     expect(formatDate("lixo")).toBe("");
+    expect(formatDateLong("lixo")).toBe("");
   });
 });
 

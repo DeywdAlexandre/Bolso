@@ -8,7 +8,7 @@ import { useAppData } from "@/contexts/AppDataContext";
 import { useSettings } from "@/contexts/SettingsContext";
 import { useColors } from "@/hooks/useColors";
 import { guessMime, readFileAsDataUrl } from "@/lib/fileData";
-import { formatCurrency, formatDate, getMonthName } from "@/lib/format";
+import { formatCurrency, formatDate, getMonthName, toIsoDay } from "@/lib/format";
 import { extractInvoice } from "@/lib/invoiceAi";
 import { InvoiceParseError, planInvoiceImport, type ExtractedInvoice } from "@/lib/invoiceImport";
 import { OpenRouterError } from "@/lib/openrouter";
@@ -73,7 +73,7 @@ export default function ImportInvoiceScreen() {
         file: { dataUrl, mime, filename: asset.name },
       });
       // Vencimento já passou: provavelmente está paga (dá para trocar na revisão).
-      setAlreadyPaid(!!read.dueDate && read.dueDate < new Date().toISOString().slice(0, 10));
+      setAlreadyPaid(!!read.dueDate && read.dueDate < toIsoDay(new Date()));
       setInvoice(read);
       setDropped(bad);
       setPhase("review");

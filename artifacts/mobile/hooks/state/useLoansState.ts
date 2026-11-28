@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { genId } from "@/lib/format";
 import { saveJson, STORAGE_KEYS, loadJson } from "@/lib/storage";
 import type { LoanContact, Loan, LoanPayment, Transaction } from "@/lib/types";
@@ -153,7 +153,7 @@ export function useLoansState({ removeTransaction }: UseLoansStateProps) {
     }
   }, []);
 
-  return {
+  return useMemo(() => ({
     ready,
     loanContacts,
     loans,
@@ -168,5 +168,20 @@ export function useLoansState({ removeTransaction }: UseLoansStateProps) {
     removeLoanPayment,
     clearState,
     importState,
-  };
+  }), [
+    ready,
+    loanContacts,
+    loans,
+    loanPayments,
+    addLoanContact,
+    updateLoanContact,
+    removeLoanContact,
+    addLoan,
+    updateLoan,
+    removeLoan,
+    addLoanPayment,
+    removeLoanPayment,
+    clearState,
+    importState,
+  ]);
 }

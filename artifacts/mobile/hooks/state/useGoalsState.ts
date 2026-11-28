@@ -1,5 +1,5 @@
 import { computeGoalYields } from "@/lib/goalYield";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { genId } from "@/lib/format";
 import { saveJson, STORAGE_KEYS, loadJson } from "@/lib/storage";
 import type { Goal, GoalDeposit, Transaction } from "@/lib/types";
@@ -143,7 +143,7 @@ export function useGoalsState({ addTransaction }: UseGoalsStateProps) {
     }
   }, []);
 
-  return {
+  return useMemo(() => ({
     ready,
     goals,
     goalDeposits,
@@ -153,5 +153,15 @@ export function useGoalsState({ addTransaction }: UseGoalsStateProps) {
     addGoalDeposit,
     clearState,
     importState,
-  };
+  }), [
+    ready,
+    goals,
+    goalDeposits,
+    addGoal,
+    updateGoal,
+    removeGoal,
+    addGoalDeposit,
+    clearState,
+    importState,
+  ]);
 }

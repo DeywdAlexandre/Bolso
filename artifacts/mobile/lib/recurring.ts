@@ -1,5 +1,15 @@
-import { genId } from "./format";
+import { genId, isSameMonth } from "./format";
 import type { Recurring, Transaction } from "./types";
+
+/** Verifica se a recorrência já foi aplicada no mês/ano informado (mês 0-indexed), sem risco de deslocamento de fuso. */
+export function isRecurringAppliedInMonth(
+  r: Pick<Recurring, "lastApplied">,
+  month: number,
+  year: number,
+): boolean {
+  if (!r.lastApplied) return false;
+  return isSameMonth(r.lastApplied, month, year);
+}
 
 /**
  * Monta a transação do mês corrente para uma recorrência, ou null se ela já foi
@@ -13,10 +23,7 @@ export function buildRecurringTransaction(
   const month = now.getMonth();
   const year = now.getFullYear();
 
-  if (r.lastApplied) {
-    const last = new Date(r.lastApplied);
-    if (last.getMonth() === month && last.getFullYear() === year) return null;
-  }
+  if (isRecurringAppliedInMonth(r, month, year)) return null;
 
   const targetDay = Math.min(r.dayOfMonth, new Date(year, month + 1, 0).getDate());
   const targetDate = new Date(year, month, targetDay, 12, 0, 0);

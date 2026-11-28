@@ -72,7 +72,7 @@ export function formatDate(iso: string): string {
 }
 
 export function formatDateLong(iso: string): string {
-  const d = new Date(iso);
+  const d = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? localDayStart(iso) : new Date(iso);
   if (isNaN(d.getTime())) return "";
   return `${d.getDate()} de ${getMonthName(d.getMonth()).toLowerCase()} de ${d.getFullYear()}`;
 }
@@ -81,6 +81,16 @@ export function todayIso(): string {
   const d = new Date();
   d.setHours(12, 0, 0, 0);
   return d.toISOString();
+}
+
+/** Normaliza uma data ("YYYY-MM-DD" ou ISO) para ISO ao meio-dia local, evitando deslocamento de dia em UTC-3. */
+export function normalizeDateToNoonIso(dateStr: string): string {
+  const trimmed = dateStr.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+    return fromIsoDay(trimmed).toISOString();
+  }
+  const d = new Date(trimmed);
+  return isNaN(d.getTime()) ? todayIso() : d.toISOString();
 }
 
 export function isSameMonth(iso: string, month: number, year: number): boolean {
@@ -132,8 +142,10 @@ export function localDayStart(s: string): Date {
 }
 
 export function isoDayOf(iso: string): string {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  if (/^\d{4}-\d{2}-\d{2}T/.test(iso)) return iso.slice(0, 10);
   const d = new Date(iso);
-  return toIsoDay(d);
+  return isNaN(d.getTime()) ? "" : toIsoDay(d);
 }
 
 export function formatDayShort(iso: string): string {

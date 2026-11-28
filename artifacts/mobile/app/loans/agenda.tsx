@@ -74,10 +74,10 @@ export default function LoansAgendaScreen() {
 
   const monthProgress = useMemo(() => {
     const today = new Date();
-    const firstDay = new Date(today.getFullYear(), today.getMonth(), 1);
+    const firstDayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-01`;
     
     // Total recebido/pago este mês
-    const activityThisMonth = loanPayments.filter(p => new Date(p.date) >= firstDay);
+    const activityThisMonth = loanPayments.filter((p) => p.date.slice(0, 10) >= firstDayStr);
     const totalReceived = activityThisMonth.reduce((s, p) => s + p.amount, 0);
 
     // Total que ainda falta (atrasados + próximos 7 dias)

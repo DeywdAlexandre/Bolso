@@ -9,6 +9,7 @@ import { IconCircle } from "@/components/IconCircle";
 import { useAppData } from "@/contexts/AppDataContext";
 import { useColors } from "@/hooks/useColors";
 import { formatCurrency } from "@/lib/format";
+import { isRecurringAppliedInMonth } from "@/lib/recurring";
 
 export default function RecurringScreen() {
   const colors = useColors();
@@ -132,8 +133,7 @@ function RecurringRow({
   const now = new Date();
   const month = now.getMonth();
   const year = now.getFullYear();
-  const last = recurring.lastApplied ? new Date(recurring.lastApplied) : null;
-  const isPaidThisMonth = last && last.getMonth() === month && last.getFullYear() === year;
+  const isPaidThisMonth = isRecurringAppliedInMonth(recurring, month, year);
   const isLate = !isPaidThisMonth && recurring.dayOfMonth < now.getDate();
 
   return (

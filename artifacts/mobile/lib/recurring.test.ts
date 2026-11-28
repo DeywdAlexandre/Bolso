@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildRecurringTransaction } from "./recurring";
+import { buildRecurringTransaction, isRecurringAppliedInMonth } from "./recurring";
 import type { Recurring } from "./types";
 
 const rec: Recurring = {
@@ -31,5 +31,12 @@ describe("buildRecurringTransaction", () => {
   it("aplica novamente no mês seguinte", () => {
     const again = buildRecurringTransaction({ ...rec, lastApplied: new Date(2026, 2, 31, 12).toISOString() }, new Date(2026, 3, 2, 10));
     expect(again).not.toBeNull();
+  });
+
+  it("isRecurringAppliedInMonth é imune a deslocamento de fuso em datas ISO do dia 1", () => {
+    expect(isRecurringAppliedInMonth({ lastApplied: "2026-05-01" }, 4, 2026)).toBe(true);
+    expect(isRecurringAppliedInMonth({ lastApplied: "2026-05-01T00:00:00.000Z" }, 4, 2026)).toBe(true);
+    expect(isRecurringAppliedInMonth({ lastApplied: "2026-05-01" }, 3, 2026)).toBe(false);
+    expect(isRecurringAppliedInMonth({ lastApplied: undefined }, 4, 2026)).toBe(false);
   });
 });
