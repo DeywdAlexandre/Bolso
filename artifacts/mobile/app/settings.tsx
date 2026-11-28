@@ -16,6 +16,7 @@ import { router, Stack } from "expo-router";
 import { useColors } from "@/hooks/useColors";
 import { verifyBiometricsForEnable } from "@/lib/biometrics";
 import { useSettingsForm } from "@/hooks/useSettingsForm";
+import { useSettings } from "@/contexts/SettingsContext";
 import { useAppData } from "@/contexts/AppDataContext";
 import { formatCurrency } from "@/lib/format";
 import { useBackup } from "@/hooks/useBackup";
@@ -31,6 +32,7 @@ import { ModelPicker } from "@/components/settings/ModelPicker";
 export default function SettingsScreen() {
   const colors = useColors();
   const { balances } = useAppData();
+  const { updateSettings } = useSettings();
   const { handleExport, handleImport, handleRestoreSnapshot } = useBackup();
   const { state: installState, install, canInstall } = useInstall();
   const [showInstallSteps, setShowInstallSteps] = useState(false);
@@ -153,6 +155,50 @@ export default function SettingsScreen() {
                     padding: 2,
                     justifyContent: "center",
                     alignItems: settings.biometricsEnabled ? "flex-end" : "flex-start",
+                  }}
+                >
+                  <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: "#FFF" }} />
+                </View>
+              }
+            />
+            {Platform.OS !== "web" && (
+              <SettingsRow
+                icon="eye-off"
+                title="Proteção de Tela"
+                subtitle="Bloquear prints e ocultar prévia nos apps recentes"
+                onPress={() => void updateSettings({ screenPrivacyEnabled: !settings.screenPrivacyEnabled })}
+                right={
+                  <View
+                    style={{
+                      width: 50,
+                      height: 28,
+                      borderRadius: 14,
+                      backgroundColor: settings.screenPrivacyEnabled ? colors.primary : colors.mutedForeground + "66",
+                      padding: 2,
+                      justifyContent: "center",
+                      alignItems: settings.screenPrivacyEnabled ? "flex-end" : "flex-start",
+                    }}
+                  >
+                    <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: "#FFF" }} />
+                  </View>
+                }
+              />
+            )}
+            <SettingsRow
+              icon="volume-2"
+              title="Voz do Finn"
+              subtitle="Ler respostas do assistente em voz alta (offline)"
+              onPress={() => void updateSettings({ finnVoiceEnabled: !settings.finnVoiceEnabled })}
+              right={
+                <View
+                  style={{
+                    width: 50,
+                    height: 28,
+                    borderRadius: 14,
+                    backgroundColor: settings.finnVoiceEnabled ? colors.primary : colors.mutedForeground + "66",
+                    padding: 2,
+                    justifyContent: "center",
+                    alignItems: settings.finnVoiceEnabled ? "flex-end" : "flex-start",
                   }}
                 >
                   <View style={{ width: 24, height: 24, borderRadius: 12, backgroundColor: "#FFF" }} />

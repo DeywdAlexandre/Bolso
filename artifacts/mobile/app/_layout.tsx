@@ -17,7 +17,10 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 import { Platform } from "react-native";
 
 import { AuthGuard } from "@/components/AuthGuard";
+import { ShareIntentBridge } from "@/components/ShareIntentBridge";
 import { listenNotificationTaps } from "@/lib/notifications";
+import { setupQuickActions, type QuickActionId } from "@/lib/native/quickActions";
+import { applyScreenPrivacy } from "@/lib/native/screenPrivacy";
 import { registerServiceWorker } from "@/lib/pwa";
 import { migrateLegacyStorage } from "@/lib/storage";
 import { PwaBanners } from "@/components/pwa/PwaBanners";
@@ -27,8 +30,8 @@ import { ToastHost } from "@/components/ToastHost";
 import { ChatSheet } from "@/components/ChatSheet";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { AppDataProvider } from "@/contexts/AppDataContext";
-import { ChatProvider } from "@/contexts/ChatContext";
-import { SettingsProvider } from "@/contexts/SettingsContext";
+import { ChatProvider, useChat } from "@/contexts/ChatContext";
+import { SettingsProvider, useSettings } from "@/contexts/SettingsContext";
 import { useColors } from "@/hooks/useColors";
 
 SplashScreen.preventAutoHideAsync();
@@ -37,9 +40,31 @@ const queryClient = new QueryClient();
 
 function RootLayoutNav() {
   const colors = useColors();
+  const { open: openChat } = useChat();
 
   // Tocar num aviso abre a tela do assunto (empréstimo, veículo, escalas...).
   useEffect(() => listenNotificationTaps((route) => router.push(route as never)), []);
+
+  // Atalhos de toque longo no ícone do app (Android/iOS).
+  useEffect(() => {
+    const handleQuickAction = (id: QuickActionId) => {
+      switch (id) {
+        case "new-tx":
+          router.push("/transaction/new" as never);
+          break;
+        case "finn":
+          openChat();
+          break;
+        case "shifts":
+          router.push("/(tabs)/shifts" as never);
+          break;
+        case "vehicles":
+          router.push("/(tabs)/vehicles" as never);
+          break;
+      }
+    };
+    return setupQuickActions(handleQuickAction);
+  }, [openChat]);
   
   return (
     <Stack
@@ -186,7 +211,13 @@ export default function RootLayout() {
 
 function AppContent() {
   const colors = useColors();
-  
+  const { settings } = useSettings();
+
+  // Sincroniza a proteção nativa de tela (prints + prévia nos apps recentes).
+  useEffect(() => {
+    void applyScreenPrivacy(Boolean(settings.screenPrivacyEnabled));
+  }, [settings.screenPrivacyEnabled]);
+
   return (
     <SafeAreaProvider>
       <ErrorBoundary>
@@ -198,6 +229,7 @@ function AppContent() {
                   <StatusBar style="auto" />
                   <AuthGuard>
                     <RootLayoutNav />
+                    <ShareIntentBridge />
                     <ChatSheet />
                     <PwaBanners />
                     <ToastHost />

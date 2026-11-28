@@ -151,6 +151,10 @@ export type Settings = {
   currency: string;
   themeMode: ThemeMode;
   biometricsEnabled?: boolean;
+  /** Bloqueia prints e oculta o conteúdo do app na tela de apps recentes (Android/iOS). */
+  screenPrivacyEnabled?: boolean;
+  /** Quando ativo, o Finn lê suas respostas em voz alta (TTS offline pt-BR). */
+  finnVoiceEnabled?: boolean;
   /** Conta usada em lançamentos automáticos (fixos, empréstimos, veículos...) quando nenhuma é informada. */
   defaultAccountId?: string;
   /** Últimos valores escolhidos no formulário de lançamento (vêm pré-selecionados). */

@@ -1,0 +1,22 @@
+# Gera um novo APK Android (perfil preview) quando uma tag de versão (ex.: v2.0.0) for enviada.
+name: Gerar APK Android
+
+on:
+  push:
+    tags: ['v*']
+
+jobs:
+  build_apk:
+    name: Build APK Android (preview)
+    steps:
+      - uses: eas/checkout
+      - name: Compilar APK Android no EAS
+        run: |
+          source "$NVM_DIR/nvm.sh"
+          nvm install 20.19.4
+          nvm use 20.19.4
+          node --version
+          npm install -g pnpm@10.28.0
+          pnpm install --frozen-lockfile
+          cd artifacts/mobile
+          npx --yes eas-cli@latest build --platform android --profile preview --non-interactive --wait

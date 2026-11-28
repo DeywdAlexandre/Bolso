@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -20,6 +20,8 @@ import { useChat } from "@/contexts/ChatContext";
 import { useSettings } from "@/contexts/SettingsContext";
 import { useColors } from "@/hooks/useColors";
 import { useSpeechRecognition } from "@/hooks/useSpeechRecognition";
+import { copyToClipboard } from "@/lib/native/clipboard";
+import { speakPtBr, stopSpeaking } from "@/lib/native/speechOut";
 import { pickReceiptFile, promptReceiptSource } from "@/lib/receiptPicker";
 import type { ChatMessage } from "@/lib/types";
 
@@ -27,12 +29,35 @@ export function ChatSheet() {
   const colors = useColors();
   const insets = useSafeAreaInsets();
   const { messages, sending, isOpen, close, send, sendWithReceipt, clear } = useChat();
-  const { apiKey } = useSettings();
+  const { apiKey, settings, updateSettings } = useSettings();
   const [draft, setDraft] = useState("");
   const [pickingReceipt, setPickingReceipt] = useState(false);
   const inputRef = useRef<TextInput>(null);
   const baseDraftRef = useRef("");
+  const lastSpokenIdRef = useRef<string | null>(null);
   const speech = useSpeechRecognition("pt-BR");
+
+  const voiceEnabled = Boolean(settings.finnVoiceEnabled);
+
+  useEffect(() => {
+    if (!isOpen) stopSpeaking();
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || !voiceEnabled || sending) return;
+    const latestAssistant = [...messages]
+      .reverse()
+      .find((m) => m.role === "assistant" && m.content?.trim());
+    if (!latestAssistant || latestAssistant.id === lastSpokenIdRef.current) return;
+    lastSpokenIdRef.current = latestAssistant.id;
+    speakPtBr(latestAssistant.content);
+  }, [isOpen, messages, sending, voiceEnabled]);
+
+  const toggleVoice = useCallback(() => {
+    const next = !voiceEnabled;
+    if (!next) stopSpeaking();
+    void updateSettings({ finnVoiceEnabled: next });
+  }, [updateSettings, voiceEnabled]);
 
   const toggleMic = useCallback(() => {
     if (speech.listening) {
@@ -118,14 +143,29 @@ export function ChatSheet() {
             <View>
               <Text style={[styles.title, { color: colors.foreground }]}>Assistente</Text>
               <Text style={[styles.subtitle, { color: colors.mutedForeground }]}>
-                {apiKey ? "Pronto para conversar" : "Configurar API"}
+                {apiKey ? (voiceEnabled ? "Voz ativa" : "Pronto para conversar") : "Configurar API"}
               </Text>
             </View>
           </View>
           <View style={styles.headerActions}>
+            <Pressable
+              onPress={toggleVoice}
+              hitSlop={10}
+              accessibilityLabel={voiceEnabled ? "Desativar voz do Finn" : "Ativar voz do Finn"}
+              style={({ pressed }) => [styles.iconBtn, { opacity: pressed ? 0.6 : 1 }]}
+            >
+              <Feather
+                name={voiceEnabled ? "volume-2" : "volume-x"}
+                size={18}
+                color={voiceEnabled ? colors.primary : colors.mutedForeground}
+              />
+            </Pressable>
             {messages.length > 0 ? (
               <Pressable
-                onPress={() => void clear()}
+                onPress={() => {
+                  stopSpeaking();
+                  void clear();
+                }}
                 hitSlop={10}
                 style={({ pressed }) => [styles.iconBtn, { opacity: pressed ? 0.6 : 1 }]}
               >
@@ -133,7 +173,10 @@ export function ChatSheet() {
               </Pressable>
             ) : null}
             <Pressable
-              onPress={close}
+              onPress={() => {
+                stopSpeaking();
+                close();
+              }}
               hitSlop={10}
               style={({ pressed }) => [styles.iconBtn, { opacity: pressed ? 0.6 : 1 }]}
             >
@@ -314,6 +357,28 @@ function Bubble({ message }: { message: ChatMessage }) {
         >
           {message.content}
         </Text>
+        {!isUser && message.content ? (
+          <View style={{ flexDirection: "row", gap: 14, marginTop: 6, justifyContent: "flex-end" }}>
+            <Pressable
+              onPress={() => speakPtBr(message.content)}
+              hitSlop={8}
+              accessibilityLabel="Ouvir resposta"
+              style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 4, opacity: pressed ? 0.6 : 0.75 })}
+            >
+              <Feather name="volume-2" size={12} color={colors.mutedForeground} />
+              <Text style={{ fontSize: 11, fontFamily: "Inter_500Medium", color: colors.mutedForeground }}>Ouvir</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => void copyToClipboard(message.content, "Resposta copiada!")}
+              hitSlop={8}
+              accessibilityLabel="Copiar resposta"
+              style={({ pressed }) => ({ flexDirection: "row", alignItems: "center", gap: 4, opacity: pressed ? 0.6 : 0.75 })}
+            >
+              <Feather name="copy" size={12} color={colors.mutedForeground} />
+              <Text style={{ fontSize: 11, fontFamily: "Inter_500Medium", color: colors.mutedForeground }}>Copiar</Text>
+            </Pressable>
+          </View>
+        ) : null}
       </View>
     </View>
   );

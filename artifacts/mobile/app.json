@@ -3,7 +3,7 @@
     "name": "Prisma",
     "slug": "bolso",
     "owner": "deywd",
-    "version": "1.1.0",
+    "version": "2.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "prisma",
@@ -45,11 +45,16 @@
           "faceIDPermission": "Permita o Face ID para proteger o acesso aos seus dados."
         }
       ],
-      "expo-notifications",
+      [
+        "expo-notifications",
+        {
+          "color": "#00d68f"
+        }
+      ],
       [
         "expo-calendar",
         {
-          "calendarPermission": "Permita acessar a agenda para importar suas escalas."
+          "calendarPermission": "Permita acessar a agenda para importar e sincronizar suas escalas."
         }
       ],
       [
@@ -66,8 +71,43 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Permita acessar suas fotos para escolher a imagem do contato.",
-          "cameraPermission": "Permita usar a câmera para fotografar o contato."
+          "photosPermission": "Permita acessar suas fotos para enviar comprovantes, cupons, escalas e fotos de perfil.",
+          "cameraPermission": "Permita usar a câmera para fotografar comprovantes, cupons e escalas."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Permita usar a câmera para ler QR Codes, boletos e comprovantes."
+        }
+      ],
+      [
+        "expo-contacts",
+        {
+          "contactsPermission": "Permita acessar seus contatos para importar pessoas em Empréstimos e Permutas."
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Permita usar sua localização para identificar postos e locais de abastecimento."
+        }
+      ],
+      "expo-background-task",
+      "expo-sqlite",
+      "expo-quick-actions",
+      [
+        "expo-share-intent",
+        {
+          "disableIOS": true,
+          "androidIntentFilters": [
+            "text/*",
+            "image/*",
+            "*/*"
+          ],
+          "androidMultiIntentFilters": [
+            "image/*"
+          ]
         }
       ]
     ],
