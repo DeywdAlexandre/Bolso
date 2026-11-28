@@ -1,3 +1,4 @@
+import { getRecentTransactions } from "./format";
 import type { Account, AccountKind, PaymentMethod, Transaction, Transfer } from "./types";
 
 export const ACCOUNT_KINDS: { value: AccountKind; label: string; icon: "briefcase" | "dollar-sign" | "trending-up" | "credit-card" }[] = [
@@ -182,4 +183,49 @@ const METHOD_ALIASES: Record<string, PaymentMethod> = {
 export function parsePaymentMethod(input: string | undefined): PaymentMethod | undefined {
   if (!input) return undefined;
   return METHOD_ALIASES[normalize(input)];
+}
+
+/** Indica se o lançamento pertence a cartão de crédito (conta do tipo cartão ou forma "credit"). */
+export function isCardTransaction(
+  tx: Pick<Transaction, "accountId" | "paymentMethod">,
+  cardAccountIds: ReadonlySet<string>,
+): boolean {
+  return (!!tx.accountId && cardAccountIds.has(tx.accountId)) || tx.paymentMethod === "credit";
+}
+
+export type SplitRecentTransactions = {
+  account: Transaction[];
+  card: Transaction[];
+  accountTotal: number;
+  cardTotal: number;
+};
+
+/**
+ * Separa as atividades recentes (já ocorridas até `asOf`, excluindo parcelas futuras)
+ * entre movimentações de conta (banco/carteira/poupança/sem conta) e compras no cartão de crédito.
+ */
+export function splitRecentTransactions(
+  transactions: Transaction[],
+  accounts: Pick<Account, "id" | "kind">[],
+  limit = 6,
+  asOf?: string,
+): SplitRecentTransactions {
+  const cardIds = new Set(accounts.filter((a) => a.kind === "card").map((a) => a.id));
+  const accountRaw: Transaction[] = [];
+  const cardRaw: Transaction[] = [];
+
+  for (const tx of transactions) {
+    if (isCardTransaction(tx, cardIds)) cardRaw.push(tx);
+    else accountRaw.push(tx);
+  }
+
+  const accountAll = getRecentTransactions(accountRaw, accountRaw.length, asOf);
+  const cardAll = getRecentTransactions(cardRaw, cardRaw.length, asOf);
+
+  return {
+    account: accountAll.slice(0, limit),
+    card: cardAll.slice(0, limit),
+    accountTotal: accountAll.length,
+    cardTotal: cardAll.length,
+  };
 }

@@ -41,6 +41,10 @@ export default function FinanceScreen() {
     savedAmount,
     upcoming,
     recent,
+    recentAccount,
+    recentCard,
+    recentAccountTotal,
+    recentCardTotal,
     applyRecurring,
   } = useDashboard();
 
@@ -85,7 +89,15 @@ export default function FinanceScreen() {
 
         <UpcomingCommitments upcoming={upcoming} onApply={applyRecurring} />
 
-        <RecentTransactions recent={recent} categories={categories} accounts={allAccounts} />
+        <RecentTransactions
+          recent={recent}
+          recentAccount={recentAccount}
+          recentCard={recentCard}
+          accountTotal={recentAccountTotal}
+          cardTotal={recentCardTotal}
+          categories={categories}
+          accounts={allAccounts}
+        />
       </Animated.ScrollView>
 
       {/* Botão Flutuante (FAB) */}

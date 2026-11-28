@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from "react";
 import { Animated } from "react-native";
 import { useAppData } from "@/contexts/AppDataContext";
 import type { Period } from "@/components/PeriodSelector";
+import { splitRecentTransactions } from "@/lib/accounts";
 import { getRecentTransactions } from "@/lib/format";
 import { isRecurringAppliedInMonth } from "@/lib/recurring";
 
@@ -74,6 +75,10 @@ export function useDashboard() {
     return getRecentTransactions(filtered, 6);
   }, [filtered]);
 
+  const recentBySource = useMemo(() => {
+    return splitRecentTransactions(filtered, accounts, 6);
+  }, [filtered, accounts]);
+
   return {
     ready,
     userName,
@@ -87,6 +92,10 @@ export function useDashboard() {
     savedAmount,
     upcoming,
     recent,
+    recentAccount: recentBySource.account,
+    recentCard: recentBySource.card,
+    recentAccountTotal: recentBySource.accountTotal,
+    recentCardTotal: recentBySource.cardTotal,
     applyRecurring,
   };
 }

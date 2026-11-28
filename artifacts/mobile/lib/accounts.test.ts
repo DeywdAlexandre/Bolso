@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { accountBalance, computeBalances, initialBalanceFor, parsePaymentMethod, paymentMethodLabel, preselectedAccountId, validateTransfer } from "./accounts";
+import { accountBalance, computeBalances, initialBalanceFor, isCardTransaction, parsePaymentMethod, paymentMethodLabel, preselectedAccountId, splitRecentTransactions, validateTransfer } from "./accounts";
 import type { Account, Transaction } from "./types";
 
 const acc = (id: string, initialBalance: number, balanceDate = "2026-03-01", extra: Partial<Account> = {}): Account => ({
@@ -169,5 +169,41 @@ describe("transferências entre contas", () => {
     expect(validateTransfer(list, { ...ok, toAccountId: "banco" })).toMatch(/diferentes/);
     expect(validateTransfer(list, { ...ok, toAccountId: "velha" })).toMatch(/destino/);
     expect(validateTransfer(list, { ...ok, fromAccountId: "nada" })).toMatch(/origem/);
+  });
+});
+
+describe("splitRecentTransactions", () => {
+  const accounts = [
+    acc("banco", 1000, "2026-03-01", { kind: "bank" }),
+    acc("carteira", 100, "2026-03-01", { kind: "wallet" }),
+    acc("visa", 0, "2026-03-01", { kind: "card" }),
+  ];
+
+  it("separa movimentações de conta das compras de cartão de crédito, filtrando parcelas futuras", () => {
+    const txs: Transaction[] = [
+      tx("expense", 50, "2026-03-10", "banco"),
+      tx("income", 500, "2026-03-12", "carteira"),
+      tx("expense", 20, "2026-03-08", undefined), // sem conta -> movimentação de conta
+      tx("expense", 120, "2026-03-11", "visa"), // cartão
+      { ...tx("expense", 80, "2026-03-09", undefined), paymentMethod: "credit" }, // forma crédito sem conta -> cartão
+      tx("expense", 120, "2026-04-11", "visa"), // parcela futura -> excluída
+    ];
+
+    const res = splitRecentTransactions(txs, accounts, 2, "2026-03-15");
+    expect(res.accountTotal).toBe(3);
+    expect(res.account).toHaveLength(2);
+    expect(res.account.map((t) => t.amount)).toEqual([500, 50]);
+
+    expect(res.cardTotal).toBe(2);
+    expect(res.card).toHaveLength(2);
+    expect(res.card.map((t) => t.amount)).toEqual([120, 80]);
+  });
+
+  it("isCardTransaction reconhece conta de cartão e paymentMethod credit", () => {
+    const cardIds = new Set(["visa"]);
+    expect(isCardTransaction({ accountId: "visa", paymentMethod: undefined }, cardIds)).toBe(true);
+    expect(isCardTransaction({ accountId: "banco", paymentMethod: "credit" }, cardIds)).toBe(true);
+    expect(isCardTransaction({ accountId: "banco", paymentMethod: "pix" }, cardIds)).toBe(false);
+    expect(isCardTransaction({ accountId: undefined, paymentMethod: "debit" }, cardIds)).toBe(false);
   });
 });
