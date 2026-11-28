@@ -15,9 +15,9 @@ interface GoalsWidgetProps {
 export function GoalsWidget({ goals, goalsTotal, showValue }: GoalsWidgetProps) {
   const colors = useColors();
 
-  const activeGoals = goals
-    .filter((g) => g.currentAmount < (g.targetAmount ?? 0))
-    .slice(0, 2);
+  const visibleGoals = goals
+    .filter((g) => g.type === "monthly_habit" || g.currentAmount < (g.targetAmount ?? 0))
+    .slice(0, 3);
 
   return (
     <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
@@ -57,17 +57,19 @@ export function GoalsWidget({ goals, goalsTotal, showValue }: GoalsWidgetProps) 
           <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
             Nenhuma meta cadastrada. Comece a planejar seus sonhos!
           </Text>
-        ) : activeGoals.length === 0 ? (
+        ) : visibleGoals.length === 0 ? (
           <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
-            Parabéns! Todas as suas metas foram atingidas! 🎉
+            Parabéns! Todas as suas metas foram atingidas!
           </Text>
         ) : (
           <View style={styles.list}>
-            {activeGoals.map((goal) => {
+            {visibleGoals.map((goal) => {
               const targetVal = goal.targetAmount ?? 0;
-              const pct = targetVal > 0 
-                ? Math.min((goal.currentAmount / targetVal) * 100, 100) 
+              const isHabit = goal.type === "monthly_habit";
+              const pct = !isHabit && targetVal > 0
+                ? Math.min((goal.currentAmount / targetVal) * 100, 100)
                 : 0;
+              const accent = goal.color || colors.primary;
 
               return (
                 <Pressable
@@ -77,35 +79,39 @@ export function GoalsWidget({ goals, goalsTotal, showValue }: GoalsWidgetProps) 
                 >
                   <View style={styles.goalInfo}>
                     <Text style={[styles.goalName, { color: colors.foreground }]} numberOfLines={1}>
-                      {goal.name}
+                      {goal.icon} {goal.name}
                     </Text>
                     <Text style={[styles.goalAmount, { color: colors.mutedForeground }]}>
-                      {showValue ? formatCurrency(goal.currentAmount) : "••••••"} de {formatCurrency(targetVal)}
+                      {showValue ? formatCurrency(goal.currentAmount) : "••••••"}
+                      {!isHabit && targetVal > 0
+                        ? ` de ${showValue ? formatCurrency(targetVal) : "••••••"}`
+                        : ` · ${showValue ? formatCurrency(goal.monthlyAmount || 0) : "••••"}/mês`}
                     </Text>
                   </View>
 
-                  {/* Barra de progresso */}
-                  <View style={styles.progressContainer}>
-                    <View
-                      style={[
-                        styles.progressBarBg,
-                        { backgroundColor: colors.border },
-                      ]}
-                    >
+                  {!isHabit && targetVal > 0 && (
+                    <View style={styles.progressContainer}>
                       <View
                         style={[
-                          styles.progressBarFill,
-                          {
-                            backgroundColor: colors.primary,
-                            width: `${pct}%`,
-                          },
+                          styles.progressBarBg,
+                          { backgroundColor: colors.border },
                         ]}
-                      />
+                      >
+                        <View
+                          style={[
+                            styles.progressBarFill,
+                            {
+                              backgroundColor: accent,
+                              width: `${pct}%`,
+                            },
+                          ]}
+                        />
+                      </View>
+                      <Text style={[styles.progressPct, { color: colors.foreground }]}>
+                        {pct.toFixed(0)}%
+                      </Text>
                     </View>
-                    <Text style={[styles.progressPct, { color: colors.foreground }]}>
-                      {pct.toFixed(0)}%
-                    </Text>
-                  </View>
+                  )}
                 </Pressable>
               );
             })}

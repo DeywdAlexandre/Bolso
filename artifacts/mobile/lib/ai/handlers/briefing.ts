@@ -3,20 +3,30 @@ import type {
   CardImport,
   Category,
   CategoryBudget,
+  Fueling,
   Goal,
+  GoalDeposit,
   Loan,
   LoanPayment,
+  OilChange,
   Recurring,
   Shift,
   ShiftSwap,
   Transaction,
   Transfer,
+  Vehicle,
+  VehicleExpense,
+  VehicleReminder,
 } from "../../types";
 import { computeBudgetProgress } from "../../budgets";
 import { computeCashflowForecast } from "../../cashflowForecast";
 import { toIsoDay } from "../../format";
+import { computeGoalSummary } from "../../goals";
 import { isRecurringAppliedInMonth } from "../../recurring";
+import { monthInsights } from "../../shifts";
 import { summarizeShiftSwaps, summarizeUnpaidShifts } from "../../shiftSwaps";
+import { reminderLabel, reminderStatus } from "../../vehicleReminders";
+import { computeVehicleStats } from "../../vehicleStats";
 
 export function buildBriefingHandlers(deps: {
   shifts: Shift[];
@@ -25,6 +35,7 @@ export function buildBriefingHandlers(deps: {
   loans: Loan[];
   loanPayments?: LoanPayment[];
   goals: Goal[];
+  goalDeposits?: GoalDeposit[];
   budgets?: CategoryBudget[];
   transactions?: Transaction[];
   categories?: Category[];
@@ -32,6 +43,11 @@ export function buildBriefingHandlers(deps: {
   transfers?: Transfer[];
   cardImports?: CardImport[];
   currentBalance?: number;
+  vehicles?: Vehicle[];
+  fuelings?: Fueling[];
+  oilChanges?: OilChange[];
+  vehicleExpenses?: VehicleExpense[];
+  vehicleReminders?: VehicleReminder[];
 }) {
   return {
     get_morning_briefing: async () => {
@@ -41,8 +57,9 @@ export function buildBriefingHandlers(deps: {
       const currentMonth = now.getMonth();
       const currentYear = now.getFullYear();
 
-      // 1. Escalas do dia de hoje
+      // 1. Escalas do dia de hoje + conflitos do mês
       const todayShifts = deps.shifts.filter((s) => s.date === todayStr);
+      const shiftInsights = monthInsights(deps.shifts, currentYear, currentMonth);
 
       // 2. Contas recorrentes vencendo hoje ou atrasadas
       const accountsVencendoHoje: Recurring[] = [];
@@ -65,13 +82,18 @@ export function buildBriefingHandlers(deps: {
       // 3. Empréstimos ativos e com saldo pendente
       const activeLoans = deps.loans.filter((l) => l.status === "active" || l.status === undefined);
 
-      // 4. Metas de economia
-      const goalsSummary = deps.goals.map((g) => ({
-        name: g.name,
-        target: g.targetAmount,
-        current: g.currentAmount,
-        percent: g.targetAmount ? Math.min(100, Math.round((g.currentAmount / g.targetAmount) * 100)) : 0,
-      }));
+      // 4. Metas de economia com sugestão mensal e progresso
+      const goalsSummary = deps.goals.map((g) => {
+        const s = computeGoalSummary(g, deps.goalDeposits ?? [], now);
+        return {
+          name: g.name,
+          target: g.targetAmount,
+          current: s.currentAmount,
+          percent: g.targetAmount ? s.progressPct : null,
+          isCompleted: s.isCompleted,
+          suggestedMonthlyDeposit: s.suggestedMonthlyDeposit,
+        };
+      });
 
       // 5. Alertas de orçamento (>= 80% do teto mensal)
       const budgetProgress =
@@ -92,7 +114,42 @@ export function buildBriefingHandlers(deps: {
       const unpaidShifts = summarizeUnpaidShifts(deps.shifts, todayStr, 30);
       const swapsSummary = summarizeShiftSwaps(deps.shiftSwaps ?? []);
 
-      // 7. Alerta de fluxo de caixa nos próximos 30 dias
+      // 7. Alertas de veículos (óleo + lembretes vencidos ou próximos por data/km)
+      const vehicleAlerts: { vehicle: string; item: string; state: "overdue" | "soon"; detail: string }[] = [];
+      for (const v of deps.vehicles ?? []) {
+        const stats = computeVehicleStats(
+          v,
+          deps.fuelings ?? [],
+          deps.oilChanges ?? [],
+          deps.vehicleExpenses ?? [],
+        );
+        if (stats.oilStatus === "overdue" || stats.oilStatus === "soon") {
+          vehicleAlerts.push({
+            vehicle: v.name,
+            item: "Troca de óleo",
+            state: stats.oilStatus,
+            detail:
+              stats.kmRemainingOil != null
+                ? stats.kmRemainingOil <= 0
+                  ? `passou ${Math.abs(Math.round(stats.kmRemainingOil))} km`
+                  : `faltam ${Math.round(stats.kmRemainingOil)} km`
+                : "atenção",
+          });
+        }
+        for (const r of (deps.vehicleReminders ?? []).filter((rem) => rem.vehicleId === v.id && !rem.doneAt)) {
+          const st = reminderStatus(r, todayStr, stats.lastOdometer);
+          if (st.state === "overdue" || st.state === "soon") {
+            vehicleAlerts.push({
+              vehicle: v.name,
+              item: r.title,
+              state: st.state,
+              detail: reminderLabel(st, r),
+            });
+          }
+        }
+      }
+
+      // 8. Alerta de fluxo de caixa nos próximos 30 dias
       const forecast30 =
         deps.currentBalance !== undefined
           ? computeCashflowForecast({
@@ -115,10 +172,12 @@ export function buildBriefingHandlers(deps: {
         briefing: {
           shiftsToday: todayShifts.map((s) => ({
             name: s.name,
+            location: s.location,
             type: s.type === "ordinary" ? "Ordinário" : "Extra",
             time: `${s.startTime} - ${s.endTime}`,
             value: s.value,
           })),
+          shiftConflictDays: shiftInsights.conflictDays,
           unpaidShifts: {
             totalPending: unpaidShifts.totalPending,
             overdueCount: unpaidShifts.overdueCount,
@@ -128,6 +187,7 @@ export function buildBriefingHandlers(deps: {
             owedToMeCount: swapsSummary.owedToMeCount,
             iOweCount: swapsSummary.iOweCount,
           },
+          vehicleAlerts,
           budgetAlerts,
           cashflow30d: forecast30
             ? {

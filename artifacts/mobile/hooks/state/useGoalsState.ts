@@ -1,17 +1,34 @@
 import { computeGoalYields } from "@/lib/goalYield";
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { genId } from "@/lib/format";
+import { roundMoney } from "@/lib/money";
 import { saveJson, STORAGE_KEYS, loadJson } from "@/lib/storage";
-import type { Goal, GoalDeposit, Transaction } from "@/lib/types";
+import type { Goal, GoalDeposit, PaymentMethod, Transaction } from "@/lib/types";
+
+export type AddGoalDepositInput = Omit<GoalDeposit, "id" | "createdAt" | "type"> & {
+  type?: GoalDeposit["type"];
+  createTransaction?: boolean;
+  accountId?: string;
+  paymentMethod?: PaymentMethod;
+};
 
 interface UseGoalsStateProps {
-  addTransaction: (input: Omit<Transaction, "id" | "createdAt">) => Promise<Transaction>;
+  addTransaction: (
+    input: Omit<Transaction, "id" | "createdAt">,
+    opts?: { useDefaultAccount?: boolean },
+  ) => Promise<Transaction>;
+  removeTransaction?: (id: string) => Promise<void>;
 }
 
-export function useGoalsState({ addTransaction }: UseGoalsStateProps) {
+export function useGoalsState({ addTransaction, removeTransaction }: UseGoalsStateProps) {
   const [ready, setReady] = useState(false);
   const [goals, setGoals] = useState<Goal[]>([]);
   const [goalDeposits, setGoalDeposits] = useState<GoalDeposit[]>([]);
+
+  const goalsRef = useRef(goals);
+  goalsRef.current = goals;
+  const depositsRef = useRef(goalDeposits);
+  depositsRef.current = goalDeposits;
 
   // Carregamento inicial do armazenamento local
   useEffect(() => {
@@ -43,10 +60,10 @@ export function useGoalsState({ addTransaction }: UseGoalsStateProps) {
 
   const addGoal = useCallback(async (input: Omit<Goal, "id" | "createdAt" | "currentAmount">) => {
     const now = new Date().toISOString();
-    const g: Goal = { 
-      ...input, 
-      id: "goal_" + genId(), 
-      currentAmount: 0, 
+    const g: Goal = {
+      ...input,
+      id: "goal_" + genId(),
+      currentAmount: 0,
       createdAt: now,
       updatedAt: now,
     };
@@ -80,44 +97,99 @@ export function useGoalsState({ addTransaction }: UseGoalsStateProps) {
     });
   }, []);
 
-  const addGoalDeposit = useCallback(async (input: Omit<GoalDeposit, "id" | "createdAt" | "type"> & { type?: GoalDeposit["type"]; createTransaction?: boolean }) => {
-    const now = new Date().toISOString();
-    const { createTransaction, type, ...rest } = input;
-    let txId: string | undefined;
+  const addGoalDeposit = useCallback(
+    async (input: AddGoalDepositInput) => {
+      const now = new Date().toISOString();
+      const { createTransaction, type: rawType, accountId, paymentMethod, ...rest } = input;
+      const type = rawType || "deposit";
+      const targetGoal = goalsRef.current.find((g) => g.id === rest.goalId);
+      let txId: string | undefined;
 
-    if (createTransaction) {
-      const tx = await addTransaction({
-        type: "expense",
-        amount: rest.amount,
-        categoryId: "savings",
-        description: `Depósito Meta: ${goals.find(g => g.id === rest.goalId)?.name || ""}`,
-        date: rest.date,
+      if (createTransaction && type !== "yield") {
+        const isWithdraw = type === "withdraw";
+        const tx = await addTransaction(
+          {
+            type: isWithdraw ? "income" : "expense",
+            amount: rest.amount,
+            categoryId: isWithdraw ? "cat_investments" : "savings",
+            description: `${isWithdraw ? "Resgate Meta" : "Depósito Meta"}: ${targetGoal?.name || ""}`,
+            date: rest.date,
+            accountId,
+            paymentMethod,
+          },
+          accountId !== undefined ? { useDefaultAccount: false } : undefined,
+        );
+        txId = tx.id;
+      }
+
+      const gd: GoalDeposit = {
+        ...rest,
+        id: "gd_" + genId(),
+        type,
+        transactionId: txId,
+        createdAt: now,
+        updatedAt: now,
+      };
+
+      setGoalDeposits((prev) => {
+        const next = [gd, ...prev];
+        void saveJson(STORAGE_KEYS.goalDeposits, next);
+        return next;
       });
-      txId = tx.id;
-    }
 
-    const gd: GoalDeposit = {
-      ...rest,
-      id: "gd_" + genId(),
-      type: type || "deposit",
-      transactionId: txId,
-      createdAt: now,
-      updatedAt: now,
-    };
+      const delta = type === "withdraw" ? -rest.amount : rest.amount;
+      setGoals((prev) => {
+        const next = prev.map((g) =>
+          g.id === rest.goalId
+            ? {
+                ...g,
+                currentAmount: roundMoney(Math.max(0, (g.currentAmount || 0) + delta)),
+                updatedAt: now,
+              }
+            : g,
+        );
+        void saveJson(STORAGE_KEYS.goals, next);
+        return next;
+      });
 
-    setGoalDeposits((prev) => {
-      const next = [gd, ...prev];
-      void saveJson(STORAGE_KEYS.goalDeposits, next);
-      return next;
-    });
+      return gd;
+    },
+    [addTransaction],
+  );
 
-    // Atualiza o currentAmount da meta
-    await updateGoal(rest.goalId, { 
-      currentAmount: (goals.find(g => g.id === rest.goalId)?.currentAmount || 0) + rest.amount 
-    });
+  const removeGoalDeposit = useCallback(
+    async (depositId: string) => {
+      const target = depositsRef.current.find((d) => d.id === depositId);
+      if (!target) return;
 
-    return gd;
-  }, [addTransaction, goals, updateGoal]);
+      if (target.transactionId && removeTransaction) {
+        await removeTransaction(target.transactionId);
+      }
+
+      setGoalDeposits((prev) => {
+        const next = prev.filter((d) => d.id !== depositId);
+        void saveJson(STORAGE_KEYS.goalDeposits, next);
+        return next;
+      });
+
+      const reverseDelta = target.type === "withdraw" ? target.amount : -target.amount;
+      const now = new Date().toISOString();
+      setGoals((prev) => {
+        const next = prev.map((g) =>
+          g.id === target.goalId
+            ? {
+                ...g,
+                currentAmount: roundMoney(Math.max(0, (g.currentAmount || 0) + reverseDelta)),
+                updatedAt: now,
+              }
+            : g,
+        );
+        void saveJson(STORAGE_KEYS.goals, next);
+        return next;
+      });
+    },
+    [removeTransaction],
+  );
 
   // Métodos de limpeza e importação de estado
   const clearState = useCallback(async () => {
@@ -151,6 +223,7 @@ export function useGoalsState({ addTransaction }: UseGoalsStateProps) {
     updateGoal,
     removeGoal,
     addGoalDeposit,
+    removeGoalDeposit,
     clearState,
     importState,
   }), [
@@ -161,6 +234,7 @@ export function useGoalsState({ addTransaction }: UseGoalsStateProps) {
     updateGoal,
     removeGoal,
     addGoalDeposit,
+    removeGoalDeposit,
     clearState,
     importState,
   ]);

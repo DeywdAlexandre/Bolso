@@ -48,7 +48,7 @@ import { useAccountsState, type NewAccountInput } from "@/hooks/state/useAccount
 import { useTransactionsState } from "@/hooks/state/useTransactionsState";
 import { useVehiclesState, type AddVehicleExpenseOptions } from "@/hooks/state/useVehiclesState";
 import { useLoansState } from "@/hooks/state/useLoansState";
-import { useGoalsState } from "@/hooks/state/useGoalsState";
+import { useGoalsState, type AddGoalDepositInput } from "@/hooks/state/useGoalsState";
 import { useShiftsState } from "@/hooks/state/useShiftsState";
 import { useBudgetsState } from "@/hooks/state/useBudgetsState";
 
@@ -136,7 +136,8 @@ type AppDataContextValue = {
   addGoal: (input: Omit<Goal, "id" | "createdAt" | "currentAmount">) => Promise<Goal>;
   updateGoal: (id: string, patch: Partial<Goal>) => Promise<void>;
   removeGoal: (id: string) => Promise<void>;
-  addGoalDeposit: (input: Omit<GoalDeposit, "id" | "createdAt" | "type"> & { type?: GoalDeposit["type"]; createTransaction?: boolean }) => Promise<GoalDeposit>;
+  addGoalDeposit: (input: AddGoalDepositInput) => Promise<GoalDeposit>;
+  removeGoalDeposit: (depositId: string) => Promise<void>;
   
   // SHIFTS FUNCTIONS
   addShiftRule: (input: Omit<ShiftRule, "id" | "createdAt">) => Promise<ShiftRule>;
@@ -235,6 +236,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
   });
   const goalState = useGoalsState({
     addTransaction,
+    removeTransaction: txState.removeTransaction,
   });
   const shiftState = useShiftsState();
   const budgetsState = useBudgetsState();
@@ -534,6 +536,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       updateGoal: goalState.updateGoal,
       removeGoal: goalState.removeGoal,
       addGoalDeposit: goalState.addGoalDeposit,
+      removeGoalDeposit: goalState.removeGoalDeposit,
       // Plantões
       shifts: shiftState.shifts,
       shiftRules: shiftState.shiftRules,

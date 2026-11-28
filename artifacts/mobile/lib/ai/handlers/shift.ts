@@ -1,3 +1,4 @@
+import { findShiftConflicts, monthInsights } from "../../shifts";
 import type { Shift, ShiftRule, Transaction } from "../../types";
 
 export function buildShiftHandlers(deps: {
@@ -14,35 +15,41 @@ export function buildShiftHandlers(deps: {
     list_shifts: async (args: { type?: "ordinary" | "extra" | "all"; month?: number; year?: number }) => {
       const type = args.type || "all";
       const now = new Date();
-      const month = args.month || (now.getMonth() + 1);
+      const month = args.month || now.getMonth() + 1;
       const year = args.year || now.getFullYear();
 
       const monthStr = String(month).padStart(2, "0");
       const prefix = `${year}-${monthStr}`;
 
-      const filtered = deps.shifts.filter(s => {
+      const filtered = deps.shifts.filter((s) => {
         const matchesDate = s.date.startsWith(prefix);
         const matchesType = type === "all" || s.type === type;
         return matchesDate && matchesType;
       });
 
-      // Ordenar por data
-      filtered.sort((a, b) => a.date.localeCompare(b.date));
+      filtered.sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime));
 
       const stats = {
         totalShifts: filtered.length,
-        ordinaryCount: filtered.filter(s => s.type === "ordinary").length,
-        extraCount: filtered.filter(s => s.type === "extra").length,
+        ordinaryCount: filtered.filter((s) => s.type === "ordinary").length,
+        extraCount: filtered.filter((s) => s.type === "extra").length,
         estimatedRevenue: filtered.reduce((acc, s) => acc + (s.type === "extra" ? s.value || 0 : 0), 0),
         receivedRevenue: filtered.reduce((acc, s) => acc + (s.type === "extra" && s.isPaid ? s.value || 0 : 0), 0),
       };
 
+      const insights = monthInsights(deps.shifts, year, month - 1);
+
       return {
         success: true,
+        month: prefix,
         stats,
-        shifts: filtered.map(s => ({
+        insights,
+        shifts: filtered.map((s) => ({
           id: s.id,
           name: s.name,
+          location: s.location,
+          notes: s.notes,
+          expectedPayDate: s.expectedPayDate,
           type: s.type === "ordinary" ? "Ordinário" : "Extra",
           date: s.date,
           time: `${s.startTime} - ${s.endTime}`,
@@ -52,10 +59,23 @@ export function buildShiftHandlers(deps: {
       };
     },
 
+    get_shift_insights: async (args: { month?: number; year?: number }) => {
+      const now = new Date();
+      const month = args.month || now.getMonth() + 1;
+      const year = args.year || now.getFullYear();
+      const insights = monthInsights(deps.shifts, year, month - 1);
+      return {
+        success: true,
+        month: `${year}-${String(month).padStart(2, "0")}`,
+        insights,
+      };
+    },
+
     add_shift_rule: async (args: {
       name: string;
       type: "ordinary" | "extra";
       value?: number;
+      location?: string;
       recurrenceType: "rotative" | "weekly";
       startDate: string;
       workHours?: number;
@@ -68,6 +88,7 @@ export function buildShiftHandlers(deps: {
         name: args.name,
         type: args.type,
         value: args.value,
+        location: args.location?.trim() || undefined,
         recurrenceType: args.recurrenceType,
         startDate: args.startDate,
         workHours: args.workHours,
@@ -82,7 +103,7 @@ export function buildShiftHandlers(deps: {
 
       return {
         success: true,
-        message: `Escala recorrente '${rule.name}' criada com sucesso! ${created} plantões foram agendados até os próximos 3 meses (a escala é estendida sozinha ao longo do tempo).`,
+        message: `Escala recorrente '${rule.name}' criada com sucesso! ${created} plantões foram agendados até os próximos 3 meses.`,
         generated: created,
         rule,
       };
@@ -92,14 +113,26 @@ export function buildShiftHandlers(deps: {
       name: string;
       type: "ordinary" | "extra";
       value?: number;
+      location?: string;
+      notes?: string;
+      expectedPayDate?: string;
       date: string;
       startTime: string;
       endTime: string;
     }) => {
+      const conflicts = findShiftConflicts(deps.shifts, {
+        date: args.date,
+        startTime: args.startTime,
+        endTime: args.endTime,
+      });
+
       const shift = await deps.addShift({
         name: args.name,
         type: args.type,
         value: args.value,
+        location: args.location?.trim() || undefined,
+        notes: args.notes?.trim() || undefined,
+        expectedPayDate: args.expectedPayDate,
         date: args.date,
         startTime: args.startTime,
         endTime: args.endTime,
@@ -109,12 +142,15 @@ export function buildShiftHandlers(deps: {
       return {
         success: true,
         message: `Plantão avulso '${shift.name}' agendado para o dia ${shift.date}.`,
+        conflicts: conflicts.map((c) => ({ name: c.name, date: c.date, time: `${c.startTime} - ${c.endTime}` })),
         shift,
       };
     },
 
     toggle_shift_paid: async (args: { shiftDate: string; shiftName: string }) => {
-      const shift = deps.shifts.find(s => s.date === args.shiftDate && s.name.toLowerCase().includes(args.shiftName.toLowerCase()));
+      const shift = deps.shifts.find(
+        (s) => s.date === args.shiftDate && s.name.toLowerCase().includes(args.shiftName.toLowerCase()),
+      );
       if (!shift) {
         return {
           success: false,

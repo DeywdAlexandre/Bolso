@@ -54,10 +54,13 @@ function toToolDeps(data: AppData, defaultAccountId?: string): ToolDeps {
     vehicles: data.vehicles,
     fuelings: data.fuelings,
     oilChanges: data.oilChanges,
+    vehicleReminders: data.vehicleReminders,
     addFueling: data.addFueling,
     addOilChange: data.addOilChange,
+    addVehicleReminder: data.addVehicleReminder,
     goals: data.goals,
     goalDeposits: data.goalDeposits,
+    addGoal: data.addGoal,
     addGoalDeposit: data.addGoalDeposit,
     vehicleExpenses: data.vehicleExpenses,
     addVehicleExpense: data.addVehicleExpense,
@@ -442,14 +445,24 @@ async function runTool(
         return await handlers.getVehicleStats(args as Parameters<typeof handlers.getVehicleStats>[0]);
       case "add_vehicle_expense":
         return await handlers.addVehicleExpense(args as Parameters<typeof handlers.addVehicleExpense>[0]);
+      case "list_vehicle_reminders":
+        return await handlers.listVehicleReminders(args as Parameters<typeof handlers.listVehicleReminders>[0]);
+      case "add_vehicle_reminder":
+        return await handlers.addVehicleReminder(args as Parameters<typeof handlers.addVehicleReminder>[0]);
       case "list_goals":
         return await handlers.listGoals();
       case "add_goal_deposit":
         return await handlers.addGoalDeposit(args as Parameters<typeof handlers.addGoalDeposit>[0]);
+      case "create_goal":
+        return await handlers.createGoal(args as Parameters<typeof handlers.createGoal>[0]);
+      case "simulate_goal":
+        return await handlers.simulateGoal(args as Parameters<typeof handlers.simulateGoal>[0]);
       case "generate_loan_report":
         return await handlers.generateLoanReport(args as Parameters<typeof handlers.generateLoanReport>[0]);
       case "list_shifts":
         return await handlers.list_shifts(args as any);
+      case "get_shift_insights":
+        return await handlers.get_shift_insights(args as any);
       case "add_shift_rule":
         return await handlers.add_shift_rule(args as any);
       case "add_shift_single":

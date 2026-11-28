@@ -120,12 +120,13 @@ export type Goal = {
   estimatedYield: number; // Porcentagem mensal (ex: 1.0)
   icon: string;
   color: string;
+  notes?: string;
   lastInterestAccrual?: string; // ISO
   createdAt: string;
   updatedAt?: string; // ISO
 };
 
-export type GoalDepositType = "deposit" | "yield";
+export type GoalDepositType = "deposit" | "yield" | "withdraw";
 
 export type GoalDeposit = {
   id: string;
@@ -133,6 +134,7 @@ export type GoalDeposit = {
   amount: number;
   type: GoalDepositType;
   date: string;
+  notes?: string;
   transactionId?: string;
   createdAt: string;
   updatedAt?: string; // ISO

@@ -11,6 +11,7 @@ import type {
   LoanContact,
   LoanPayment,
   OilChange,
+  PaymentMethod,
   Recurring,
   Shift,
   ShiftRule,
@@ -19,6 +20,7 @@ import type {
   Transfer,
   Vehicle,
   VehicleExpense,
+  VehicleReminder,
 } from "./types";
 import { buildTransactionHandlers } from "./ai/handlers/transaction";
 import { buildLoanHandlers } from "./ai/handlers/loan";
@@ -58,11 +60,21 @@ export type ToolDeps = {
   vehicles: Vehicle[];
   fuelings: Fueling[];
   oilChanges: OilChange[];
+  vehicleReminders?: VehicleReminder[];
   addFueling: (f: Omit<Fueling, "id" | "createdAt">) => Promise<Fueling>;
   addOilChange: (o: Omit<OilChange, "id" | "createdAt">) => Promise<OilChange>;
+  addVehicleReminder?: (r: Omit<VehicleReminder, "id" | "createdAt">) => Promise<VehicleReminder>;
   goals: Goal[];
   goalDeposits: GoalDeposit[];
-  addGoalDeposit: (d: Omit<GoalDeposit, "id" | "createdAt" | "type"> & { createTransaction?: boolean }) => Promise<GoalDeposit>;
+  addGoal?: (g: Omit<Goal, "id" | "createdAt" | "currentAmount">) => Promise<Goal>;
+  addGoalDeposit: (
+    d: Omit<GoalDeposit, "id" | "createdAt" | "type"> & {
+      type?: GoalDeposit["type"];
+      createTransaction?: boolean;
+      accountId?: string;
+      paymentMethod?: PaymentMethod;
+    },
+  ) => Promise<GoalDeposit>;
   vehicleExpenses: VehicleExpense[];
   addVehicleExpense: (e: Omit<VehicleExpense, "id" | "createdAt">) => Promise<VehicleExpense>;
   shifts: Shift[];
@@ -117,14 +129,20 @@ export function buildToolHandlers(deps: ToolDeps) {
     fuelings: deps.fuelings,
     oilChanges: deps.oilChanges,
     vehicleExpenses: deps.vehicleExpenses,
+    vehicleReminders: deps.vehicleReminders,
     addFueling: deps.addFueling,
     addOilChange: deps.addOilChange,
     addVehicleExpense: deps.addVehicleExpense,
+    addVehicleReminder: deps.addVehicleReminder,
   });
 
   const goalHandlers = buildGoalHandlers({
     goals: deps.goals,
     goalDeposits: deps.goalDeposits,
+    transactions: deps.transactions,
+    accounts: deps.accounts,
+    defaultAccountId: deps.defaultAccountId,
+    addGoal: deps.addGoal,
     addGoalDeposit: deps.addGoalDeposit,
   });
 
@@ -185,6 +203,7 @@ export function buildToolHandlers(deps: ToolDeps) {
     loans: deps.loans,
     loanPayments: deps.loanPayments,
     goals: deps.goals,
+    goalDeposits: deps.goalDeposits,
     budgets: deps.budgets,
     transactions: deps.transactions,
     categories: deps.categories,
@@ -192,6 +211,11 @@ export function buildToolHandlers(deps: ToolDeps) {
     transfers: deps.transfers,
     cardImports: deps.cardImports,
     currentBalance: deps.balances.total,
+    vehicles: deps.vehicles,
+    fuelings: deps.fuelings,
+    oilChanges: deps.oilChanges,
+    vehicleExpenses: deps.vehicleExpenses,
+    vehicleReminders: deps.vehicleReminders,
   });
 
   return {

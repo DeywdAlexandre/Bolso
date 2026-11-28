@@ -273,7 +273,8 @@ export const AI_TOOLS: ToolDefinition[] = [
     type: "function",
     function: {
       name: "list_goals",
-      description: "Lista as metas de economia (investimentos) atuais do usuário.",
+      description:
+        "Lista as metas de economia/investimento atuais com progresso, aporte mensal sugerido, rendimentos acumulados e referência de reserva de emergência (6x gastos reais).",
       parameters: { type: "object", properties: {} },
     },
   },
@@ -281,14 +282,76 @@ export const AI_TOOLS: ToolDefinition[] = [
     type: "function",
     function: {
       name: "add_goal_deposit",
-      description: "Registra um depósito em uma meta de economia específica.",
+      description: "Registra um aporte (depósito) ou resgate (retirada) em uma meta de economia específica.",
       parameters: {
         type: "object",
         properties: {
           goalTitle: { type: "string", description: "Título ou parte do título da meta" },
-          amount: { type: "number", description: "Valor a ser guardado/investido" },
+          amount: { type: "number", description: "Valor positivo em reais" },
+          type: {
+            type: "string",
+            enum: ["deposit", "withdraw"],
+            description: "'deposit' para aporte (padrão) ou 'withdraw' para resgate/retirada.",
+          },
+          account: {
+            type: "string",
+            description: "Opcional: nome da conta/banco (veja list_accounts). Sem ela usa a conta padrão.",
+          },
+          paymentMethod: {
+            type: "string",
+            enum: ["pix", "debit", "cash", "boleto", "transfer", "other"],
+            description: "Opcional: forma de pagamento.",
+          },
+          createTransaction: {
+            type: "boolean",
+            description: "Se deve lançar também no extrato principal (padrão true).",
+          },
+          notes: { type: "string", description: "Observação opcional." },
         },
         required: ["goalTitle", "amount"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "create_goal",
+      description:
+        "Cria uma nova meta de economia (por valor alvo ou hábito mensal). Para Reserva de Emergência, pode calcular o valor automaticamente com base nos gastos reais do usuário.",
+      parameters: {
+        type: "object",
+        properties: {
+          name: { type: "string", description: "Nome da meta (ex: 'Reserva de Emergência', 'Viagem')" },
+          type: { type: "string", enum: ["target_value", "monthly_habit"], description: "Tipo da meta (padrão: target_value)." },
+          targetAmount: { type: "number", description: "Valor alvo em reais (para target_value). Pode omitir se useEmergencyFundEstimate=true." },
+          monthlyAmount: { type: "number", description: "Valor mensal em reais (para monthly_habit)." },
+          months: { type: "number", description: "Prazo em meses (padrão: 12)." },
+          yieldPctMonthly: { type: "number", description: "Rendimento mensal em % (padrão: 0.9 para 100% CDI; 0 para sem juros)." },
+          useEmergencyFundEstimate: { type: "boolean", description: "Calcula automaticamente o alvo como N vezes a média real de despesas mensais." },
+          emergencyMonths: { type: "number", description: "Multiplicador de meses para reserva de emergência (ex: 3, 6, 12; padrão: 6)." },
+          notes: { type: "string", description: "Observação opcional (ex: onde o dinheiro fica aplicado)." },
+        },
+        required: ["name"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "simulate_goal",
+      description:
+        "Simula uma meta existente ou um cenário hipotético com juros compostos: quanto guardar por mês, em quantos meses atinge o alvo, ou quantos meses economiza guardando um valor extra.",
+      parameters: {
+        type: "object",
+        properties: {
+          goalTitle: { type: "string", description: "Opcional: nome de uma meta existente para simular." },
+          targetAmount: { type: "number", description: "Opcional: valor alvo hipotético em reais." },
+          currentAmount: { type: "number", description: "Opcional: saldo inicial hipotético." },
+          monthlyAmount: { type: "number", description: "Opcional: aporte mensal em reais." },
+          extraMonthly: { type: "number", description: "Opcional: aporte extra mensal para simular antecipação do prazo." },
+          months: { type: "number", description: "Opcional: prazo em meses (padrão 12)." },
+          yieldPctMonthly: { type: "number", description: "Opcional: taxa mensal em % (padrão 0.9)." },
+        },
       },
     },
   },
@@ -327,8 +390,49 @@ export const AI_TOOLS: ToolDefinition[] = [
   {
     type: "function",
     function: {
+      name: "list_vehicle_reminders",
+      description:
+        "Lista lembretes de manutenção e vencimentos (IPVA, seguro, revisão, pneus, freios, filtros, óleo) por data e por quilometragem de um veículo ou de todos.",
+      parameters: {
+        type: "object",
+        properties: {
+          vehicleName: { type: "string", description: "Opcional: nome ou placa do veículo para filtrar." },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "add_vehicle_reminder",
+      description:
+        "Cria um lembrete de manutenção ou vencimento para um veículo por data (YYYY-MM-DD), por quilometragem (dueKm) ou ambos.",
+      parameters: {
+        type: "object",
+        properties: {
+          vehicleName: { type: "string", description: "Nome ou placa do veículo" },
+          title: { type: "string", description: "Título do lembrete (ex: 'Rodízio de pneus', 'IPVA 2027')" },
+          kind: {
+            type: "string",
+            enum: ["ipva", "seguro", "licenciamento", "revisao", "pneus", "freios", "filtros", "correia", "bateria", "outro"],
+            description: "Categoria do lembrete.",
+          },
+          dueDate: { type: "string", description: "Opcional: data de vencimento YYYY-MM-DD." },
+          dueKm: { type: "number", description: "Opcional: quilometragem alvo (ex: 60000)." },
+          repeatsYearly: { type: "boolean", description: "Se repete todo ano." },
+          repeatEveryKm: { type: "number", description: "Intervalo em km para repetir ao concluir (ex: 10000)." },
+          estimatedCost: { type: "number", description: "Custo estimado em reais." },
+          notes: { type: "string", description: "Observação opcional." },
+        },
+        required: ["vehicleName", "title"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "list_shifts",
-      description: "Lista os plantões e serviços agendados para o usuário. Útil para saber a escala atual e faturamento.",
+      description: "Lista os plantões e serviços agendados do mês, faturamento, local, conflitos e insights (dias trabalhados, folgas, R$/h).",
       parameters: {
         type: "object",
         properties: {
@@ -342,12 +446,28 @@ export const AI_TOOLS: ToolDefinition[] = [
   {
     type: "function",
     function: {
+      name: "get_shift_insights",
+      description:
+        "Analisa a escala de um mês: dias trabalhados vs folgas, maior sequência de dias seguidos, conflitos de horário, valor/hora nos plantões extras e distribuição por local.",
+      parameters: {
+        type: "object",
+        properties: {
+          month: { type: "number", description: "Mês (1-12). Padrão: mês atual." },
+          year: { type: "number", description: "Ano (ex: 2026). Padrão: ano atual." },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "add_shift_rule",
       description: "Cria uma escala/regra de plantões recorrentes (ex: 12x36 ou semanal fixa) e gera automaticamente a agenda futura.",
       parameters: {
         type: "object",
         properties: {
-          name: { type: "string", description: "Nome da escala/local de serviço (ex: 'Hospital Unimed')" },
+          name: { type: "string", description: "Nome da escala/serviço (ex: 'UTI Noturno')" },
+          location: { type: "string", description: "Opcional: local/hospital/unidade (ex: 'Hospital Unimed')" },
           type: { type: "string", enum: ["ordinary", "extra"], description: "Ordinário ou Extra (remunerado)" },
           value: { type: "number", description: "Valor a receber por plantão (apenas para Extra)" },
           recurrenceType: { type: "string", enum: ["rotative", "weekly"], description: "Tipo de escala: rotative (ex: 12x36) ou weekly (semanal fixa)" },
@@ -370,16 +490,19 @@ export const AI_TOOLS: ToolDefinition[] = [
     type: "function",
     function: {
       name: "add_shift_single",
-      description: "Adiciona um plantão avulso específico para uma data única.",
+      description: "Adiciona um plantão avulso específico para uma data única (e alerta se houver conflito de horário).",
       parameters: {
         type: "object",
         properties: {
           name: { type: "string", description: "Nome do plantão" },
+          location: { type: "string", description: "Opcional: hospital/local/setor" },
           type: { type: "string", enum: ["ordinary", "extra"], description: "Ordinário ou Extra" },
           value: { type: "number", description: "Valor a receber por plantão (apenas para Extra)" },
           date: { type: "string", description: "Data do plantão (YYYY-MM-DD)" },
+          expectedPayDate: { type: "string", description: "Opcional: data prevista de pagamento (YYYY-MM-DD)" },
           startTime: { type: "string", description: "Horário de início (ex: '07:00')" },
           endTime: { type: "string", description: "Horário de término (ex: '19:00')" },
+          notes: { type: "string", description: "Observação opcional" },
         },
         required: ["name", "type", "date", "startTime", "endTime"],
       },
@@ -404,7 +527,8 @@ export const AI_TOOLS: ToolDefinition[] = [
     type: "function",
     function: {
       name: "get_morning_briefing",
-      description: "Retorna o briefing completo do dia atual: escalas/plantões de hoje, plantões não pagos/atrasados, permutas pendentes, alertas de orçamento (>=80%), projeção de saldo 30d, contas recorrentes vencendo ou atrasadas, empréstimos e metas.",
+      description:
+        "Retorna o briefing completo do dia atual: escalas/plantões de hoje, conflitos da escala, plantões não pagos/atrasados, permutas pendentes, alertas de veículos (óleo e manutenções por data/km), alertas de orçamento (>=80%), projeção de saldo 30d, contas recorrentes, empréstimos e metas.",
       parameters: { type: "object", properties: {} },
     },
   },
