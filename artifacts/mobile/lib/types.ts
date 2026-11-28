@@ -376,6 +376,7 @@ export type Shift = {
   isPaid?: boolean; // Se o plantão extra já foi recebido
   transactionId?: string; // Transação criada no extrato principal
   color?: string; // Cor customizada do plantão
+  notes?: string; // Observações (setor, lote, cobertura, etc.)
   createdAt: string;
   updatedAt?: string; // ISO
 };
@@ -389,6 +390,7 @@ export type ShiftTemplate = {
   startTime: string;
   endTime: string;
   color?: string;
+  notes?: string;
   createdAt: string;
   updatedAt?: string; // ISO
 };

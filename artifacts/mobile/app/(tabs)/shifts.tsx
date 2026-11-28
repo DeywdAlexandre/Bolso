@@ -1,23 +1,31 @@
-import React, { useState, useMemo } from "react";
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import React, { useCallback, useMemo, useState } from "react";
+import { Alert, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
+import * as FileSystem from "expo-file-system/legacy";
+import * as Haptics from "expo-haptics";
+import * as Sharing from "expo-sharing";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAppData } from "@/contexts/AppDataContext";
 import { useColors } from "@/hooks/useColors";
-import { formatCurrency, fromIsoDay, toIsoDay } from "@/lib/format";
-import { findDuplicateShift, formatHours, monthStats } from "@/lib/shifts";
+import { formatCurrency, formatDate, fromIsoDay, toIsoDay } from "@/lib/format";
+import { roundMoney } from "@/lib/money";
+import { buildMonthScheduleIcs, formatMonthScheduleText } from "@/lib/shiftExport";
+import { findDuplicateShift, formatHours, monthInsights, monthStats, shiftHours } from "@/lib/shifts";
 import { summarizeShiftSwaps, summarizeUnpaidShifts } from "@/lib/shiftSwaps";
+import { showToast } from "@/lib/toast";
 import type { Shift, ShiftTemplate } from "@/lib/types";
 import { MONTHS } from "@/components/shifts/constants";
 import { CalendarImportModal } from "@/components/shifts/CalendarImportModal";
 import { NewShiftModal } from "@/components/shifts/NewShiftModal";
 import { NewShiftTemplateModal } from "@/components/shifts/NewShiftTemplateModal";
-import { ShiftReceiveModal, type ReceiveDetails } from "@/components/shifts/ShiftReceiveModal";
-import { ShiftEditModal } from "@/components/shifts/ShiftEditModal";
+import { ShiftEditModal, type ShiftEditPatch } from "@/components/shifts/ShiftEditModal";
+import { ShiftMonthInsightsCard } from "@/components/shifts/ShiftMonthInsightsCard";
+import { ShiftPhotoImportModal } from "@/components/shifts/ShiftPhotoImportModal";
 import { ShiftReceivablesSection } from "@/components/shifts/ShiftReceivablesSection";
+import { ShiftReceiveModal, type ReceiveDetails } from "@/components/shifts/ShiftReceiveModal";
 import { ShiftRulesModal } from "@/components/shifts/ShiftRulesModal";
-import { ShiftSwapsSection } from "@/components/shifts/ShiftSwapsSection";
+import { ShiftSwapsSection, type SwapPreset } from "@/components/shifts/ShiftSwapsSection";
 import { ShiftTemplatesModal } from "@/components/shifts/ShiftTemplatesModal";
 import { ShiftsCalendar } from "@/components/shifts/ShiftsCalendar";
 import { ShiftsDaySection } from "@/components/shifts/ShiftsDaySection";
@@ -46,6 +54,7 @@ export default function ShiftsScreen() {
     updateTransaction,
     removeTransaction,
     addShiftTemplate,
+    updateShiftTemplate,
     removeShiftTemplate,
     addShiftSwap,
     settleShiftSwap,
@@ -61,10 +70,14 @@ export default function ShiftsScreen() {
   const [isNewModalOpen, setIsNewModalOpen] = useState(false);
   const [isRulesModalOpen, setIsRulesModalOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
+  const [isPhotoImportOpen, setIsPhotoImportOpen] = useState(false);
   const [isTemplatesModalOpen, setIsTemplatesModalOpen] = useState(false);
   const [isNewTemplateModalOpen, setIsNewTemplateModalOpen] = useState(false);
+  const [editingTemplate, setEditingTemplate] = useState<ShiftTemplate | null>(null);
   const [editingShift, setEditingShift] = useState<Shift | null>(null);
-  const [receivingShift, setReceivingShift] = useState<Shift | null>(null);
+  const [receivingShifts, setReceivingShifts] = useState<Shift[]>([]);
+  const [paintTemplate, setPaintTemplate] = useState<ShiftTemplate | null>(null);
+  const [swapPreset, setSwapPreset] = useState<SwapPreset | null>(null);
 
   const nextMonth = () => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1));
   const prevMonth = () => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1, 1));
@@ -83,6 +96,7 @@ export default function ShiftsScreen() {
 
   const selectedDateStr = useMemo(() => toIsoDay(selectedDate), [selectedDate]);
   const todayStr = toIsoDay(new Date());
+  const currentYearMonth = `${currentMonth.getFullYear()}-${String(currentMonth.getMonth() + 1).padStart(2, "0")}`;
 
   const shiftsOfSelectedDay = useMemo(
     () => shifts.filter((s) => s.date === selectedDateStr),
@@ -90,8 +104,18 @@ export default function ShiftsScreen() {
   );
 
   const monthlyStats = useMemo(
-    () => monthStats(shifts, `${currentMonth.getFullYear()}-${String(currentMonth.getMonth() + 1).padStart(2, "0")}`),
+    () => monthStats(shifts, currentYearMonth),
+    [shifts, currentYearMonth],
+  );
+
+  const monthInsightsData = useMemo(
+    () => monthInsights(shifts, currentMonth.getFullYear(), currentMonth.getMonth()),
     [shifts, currentMonth],
+  );
+
+  const conflictDaysSet = useMemo(
+    () => new Set(monthInsightsData.conflictDays),
+    [monthInsightsData],
   );
 
   const unpaidCount = useMemo(() => summarizeUnpaidShifts(shifts, todayStr).items.length, [shifts, todayStr]);
@@ -100,50 +124,112 @@ export default function ShiftsScreen() {
     return s.owedToMeCount + s.iOweCount;
   }, [shiftSwaps]);
 
-  const handleEditShift = async (
-    id: string,
-    patch: Pick<Shift, "name" | "type" | "value" | "startTime" | "endTime">,
-  ) => {
+  /** Remove ou recalcula a transação ligada a um plantão (preservando lotes recebidos juntos). */
+  const detachShiftTransaction = useCallback(
+    async (shift: Shift) => {
+      if (!shift.transactionId) return;
+      const siblings = shifts.filter((s) => s.id !== shift.id && s.transactionId === shift.transactionId);
+      if (siblings.length === 0) {
+        await removeTransaction(shift.transactionId);
+      } else {
+        const remainingAmount = roundMoney(siblings.reduce((sum, s) => sum + (s.value || 0), 0));
+        await updateTransaction(shift.transactionId, {
+          amount: remainingAmount,
+          description:
+            siblings.length === 1
+              ? `Escala Extra: ${siblings[0]!.name}`
+              : `Escala Extra (${siblings.length} plantões)`,
+        });
+      }
+    },
+    [shifts, removeTransaction, updateTransaction],
+  );
+
+  const handleEditShift = async (id: string, patch: ShiftEditPatch) => {
     const current = shifts.find((s) => s.id === id);
-    await updateShift(id, patch);
-    if (current?.isPaid && current.transactionId && patch.value !== current.value) {
-      await updateTransaction(current.transactionId, {
-        amount: patch.value ?? 0,
-        description: `Escala Extra: ${patch.name}`,
-      });
+    const shouldClearPayment = current?.isPaid && patch.type === "ordinary";
+    if (shouldClearPayment && current) {
+      await detachShiftTransaction(current);
+      await updateShift(id, { ...patch, isPaid: false, transactionId: undefined });
+    } else {
+      await updateShift(id, patch);
+      if (current?.isPaid && current.transactionId && (patch.value !== current.value || patch.name !== current.name)) {
+        const siblings = shifts.filter((s) => s.id !== id && s.transactionId === current.transactionId);
+        if (siblings.length === 0) {
+          await updateTransaction(current.transactionId, {
+            amount: patch.value ?? 0,
+            description: `Escala Extra: ${patch.name}`,
+          });
+        } else {
+          const newTotal = roundMoney(
+            (patch.value ?? 0) + siblings.reduce((sum, s) => sum + (s.value || 0), 0),
+          );
+          await updateTransaction(current.transactionId, { amount: newTotal });
+        }
+      }
     }
     setEditingShift(null);
-    Alert.alert("Sucesso", "Plantão atualizado.");
+    showToast("Plantão atualizado!");
   };
 
   const handleTogglePaid = async (shift: Shift) => {
     if (shift.type !== "extra") return;
     if (shift.isPaid) {
-      if (shift.transactionId) await removeTransaction(shift.transactionId);
+      await detachShiftTransaction(shift);
       await updateShift(shift.id, { isPaid: false, transactionId: undefined });
+      showToast("Recebimento desfeito.", "info");
     } else {
-      setReceivingShift(shift);
+      setReceivingShifts([shift]);
     }
   };
 
-  const handleConfirmReceive = async (shift: Shift, { accountId, paymentMethod, day }: ReceiveDetails) => {
-    const tx = await addTransaction({
-      type: "income",
-      amount: shift.value || 0,
-      categoryId: "cat_salary",
-      description: `Escala Extra: ${shift.name}`,
-      date: fromIsoDay(day).toISOString(),
-      accountId,
-      paymentMethod,
-    });
-    await updateShift(shift.id, { isPaid: true, transactionId: tx.id });
-    setReceivingShift(null);
+  const handleConfirmReceive = async (
+    targets: Shift[],
+    { accountId, paymentMethod, day, singleTransaction }: ReceiveDetails,
+  ) => {
+    if (targets.length === 0) return;
+    const txDate = fromIsoDay(day).toISOString();
+
+    if (singleTransaction && targets.length > 1) {
+      const totalAmount = roundMoney(targets.reduce((sum, s) => sum + (s.value || 0), 0));
+      const tx = await addTransaction({
+        type: "income",
+        amount: totalAmount,
+        categoryId: "cat_salary",
+        description: `Escala Extra (${targets.length} plantões)`,
+        date: txDate,
+        accountId,
+        paymentMethod,
+      });
+      for (const s of targets) {
+        await updateShift(s.id, { isPaid: true, transactionId: tx.id });
+      }
+    } else {
+      for (const s of targets) {
+        const tx = await addTransaction({
+          type: "income",
+          amount: s.value || 0,
+          categoryId: "cat_salary",
+          description: `Escala Extra: ${s.name}`,
+          date: txDate,
+          accountId,
+          paymentMethod,
+        });
+        await updateShift(s.id, { isPaid: true, transactionId: tx.id });
+      }
+    }
+    setReceivingShifts([]);
+    showToast(
+      targets.length === 1
+        ? "Plantão marcado como recebido!"
+        : `${targets.length} plantões recebidos!`,
+    );
   };
 
   const handleDeleteShift = (id: string) => {
     const performDelete = async () => {
       const target = shifts.find((s) => s.id === id);
-      if (target?.transactionId) await removeTransaction(target.transactionId);
+      if (target) await detachShiftTransaction(target);
       await removeShift(id);
     };
 
@@ -160,8 +246,7 @@ export default function ShiftsScreen() {
   const handleDeleteRule = (id: string) => {
     const performDelete = async () => {
       await removeShiftRule(id);
-      if (Platform.OS === "web") window.alert("Escala recorrente removida.");
-      else Alert.alert("Sucesso", "Escala recorrente removida.");
+      showToast("Escala recorrente removida.");
     };
 
     const msg =
@@ -176,6 +261,11 @@ export default function ShiftsScreen() {
     }
   };
 
+  const handleExtendRule = async (id: string) => {
+    await generateShiftsFromRule(id, 6);
+    showToast("Escala estendida por mais 6 meses!");
+  };
+
   const handleApplyTemplateToDate = async (template: ShiftTemplate, dateStr: string) => {
     if (findDuplicateShift(shifts, { date: dateStr, name: template.name, startTime: template.startTime })) {
       Alert.alert("Plantão repetido", `"${template.name}" já está neste dia.`);
@@ -186,6 +276,7 @@ export default function ShiftsScreen() {
       type: template.type,
       value: template.value,
       location: template.location,
+      notes: template.notes,
       date: dateStr,
       startTime: template.startTime,
       endTime: template.endTime,
@@ -193,11 +284,52 @@ export default function ShiftsScreen() {
       isPaid: false,
     });
     const d = fromIsoDay(dateStr);
-    Alert.alert("Sucesso", `Plantão "${template.name}" adicionado em ${d.getDate()} de ${MONTHS[d.getMonth()]}.`);
+    showToast(`"${template.name}" adicionado em ${d.getDate()}/${String(d.getMonth() + 1).padStart(2, "0")}`);
+  };
+
+  const handleCalendarDayPress = async (day: Date) => {
+    setSelectedDate(day);
+    if (!paintTemplate) return;
+
+    const dateStr = toIsoDay(day);
+    const existing = shifts.find(
+      (s) =>
+        s.date === dateStr &&
+        s.name.trim().toLowerCase() === paintTemplate.name.trim().toLowerCase() &&
+        s.startTime === paintTemplate.startTime,
+    );
+
+    if (Platform.OS !== "web") {
+      void Haptics.selectionAsync();
+    }
+
+    if (existing) {
+      if (existing.isPaid) {
+        showToast("Plantão já recebido — desmarque antes de remover.", "info");
+        return;
+      }
+      await removeShift(existing.id);
+      showToast(`Removido de ${formatDate(dateStr)}`, "info");
+    } else {
+      await addShift({
+        name: paintTemplate.name,
+        type: paintTemplate.type,
+        value: paintTemplate.value,
+        location: paintTemplate.location,
+        notes: paintTemplate.notes,
+        date: dateStr,
+        startTime: paintTemplate.startTime,
+        endTime: paintTemplate.endTime,
+        color: paintTemplate.color,
+        isPaid: false,
+      });
+      showToast(`Aplicado em ${formatDate(dateStr)}`);
+    }
   };
 
   const handleDeleteTemplate = (id: string) => {
     const performDelete = async () => {
+      if (paintTemplate?.id === id) setPaintTemplate(null);
       await removeShiftTemplate(id);
     };
     if (Platform.OS === "web") {
@@ -209,6 +341,76 @@ export default function ShiftsScreen() {
       ]);
     }
   };
+
+  const shareMonthText = async () => {
+    const text = formatMonthScheduleText(shifts, currentMonth.getFullYear(), currentMonth.getMonth());
+    try {
+      await Share.share({ message: text });
+    } catch {
+      // Usuário cancelou o share sheet.
+    }
+  };
+
+  const shareMonthIcs = async () => {
+    try {
+      const ics = buildMonthScheduleIcs(shifts, currentMonth.getFullYear(), currentMonth.getMonth());
+      const filename = `escala-${currentYearMonth}.ics`;
+      if (Platform.OS === "web") {
+        const blob = new Blob([ics], { type: "text/calendar;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = filename;
+        link.click();
+        URL.revokeObjectURL(url);
+        showToast("Arquivo .ics baixado!");
+      } else {
+        const dir = FileSystem.cacheDirectory ?? FileSystem.documentDirectory;
+        const fileUri = `${dir}${filename}`;
+        await FileSystem.writeAsStringAsync(fileUri, ics, { encoding: FileSystem.EncodingType.UTF8 });
+        if (await Sharing.isAvailableAsync()) {
+          await Sharing.shareAsync(fileUri, {
+            mimeType: "text/calendar",
+            dialogTitle: `Exportar Escala ${MONTHS[currentMonth.getMonth()]}`,
+          });
+        } else {
+          Alert.alert("Indisponível", "O compartilhamento de arquivos não está disponível neste dispositivo.");
+        }
+      }
+    } catch {
+      Alert.alert("Erro", "Não foi possível gerar o arquivo .ics.");
+    }
+  };
+
+  const handleShareMonth = () => {
+    const monthLabel = `${MONTHS[currentMonth.getMonth()]} ${currentMonth.getFullYear()}`;
+    if (Platform.OS === "web") {
+      void shareMonthIcs();
+      return;
+    }
+    Alert.alert(
+      `Compartilhar ${monthLabel}`,
+      "Escolha o formato para enviar sua escala:",
+      [
+        { text: "Texto (WhatsApp)", onPress: () => void shareMonthText() },
+        { text: "Arquivo .ics (Agenda)", onPress: () => void shareMonthIcs() },
+        ...(Platform.OS === "ios" ? [{ text: "Cancelar", style: "cancel" as const }] : []),
+      ],
+      { cancelable: true },
+    );
+  };
+
+  const handleCreateSwapFromShift = (shift: Shift) => {
+    setEditingShift(null);
+    setSwapPreset({
+      shiftName: shift.location ? `${shift.name} (${shift.location})` : shift.name,
+      originalDate: shift.date,
+      hours: shiftHours(shift.startTime, shift.endTime),
+    });
+    setSubTab("swaps");
+  };
+
+  const clearSwapPreset = useCallback(() => setSwapPreset(null), []);
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -263,7 +465,10 @@ export default function ShiftsScreen() {
               return (
                 <Pressable
                   key={tab.key}
-                  onPress={() => setSubTab(tab.key)}
+                  onPress={() => {
+                    if (tab.key !== "calendar" && paintTemplate) setPaintTemplate(null);
+                    setSubTab(tab.key);
+                  }}
                   style={[localStyles.subTabBtn, active && { backgroundColor: colors.primary }]}
                 >
                   <Text
@@ -288,7 +493,11 @@ export default function ShiftsScreen() {
               daysInMonth={daysInMonth}
               selectedDateStr={selectedDateStr}
               shifts={shifts}
-              onSelectDay={setSelectedDate}
+              conflictDays={conflictDaysSet}
+              paintTemplate={paintTemplate}
+              onStopPaint={() => setPaintTemplate(null)}
+              onShareMonth={handleShareMonth}
+              onSelectDay={(d) => void handleCalendarDayPress(d)}
               onPrevMonth={prevMonth}
               onNextMonth={nextMonth}
               showToday={
@@ -307,26 +516,41 @@ export default function ShiftsScreen() {
               selectedDate={selectedDate}
               selectedDateStr={selectedDateStr}
               shiftsOfSelectedDay={shiftsOfSelectedDay}
+              allShifts={shifts}
               shiftTemplates={shiftTemplates}
+              paintTemplate={paintTemplate}
+              onStartPaint={(t) => {
+                setPaintTemplate(t);
+                showToast(`Modo pintar ativo com "${t.name}"`, "info");
+              }}
+              onStopPaint={() => setPaintTemplate(null)}
               onOpenTemplates={() => setIsTemplatesModalOpen(true)}
               onOpenRules={() => setIsRulesModalOpen(true)}
               onOpenImport={() => setIsImportOpen(true)}
+              onOpenPhotoImport={() => setIsPhotoImportOpen(true)}
               onAddSingle={() => setIsNewModalOpen(true)}
               onApplyTemplate={handleApplyTemplateToDate}
               onTogglePaid={handleTogglePaid}
               onDeleteShift={handleDeleteShift}
               onEditShift={setEditingShift}
             />
+
+            <ShiftMonthInsightsCard
+              insights={monthInsightsData}
+              monthLabel={MONTHS[currentMonth.getMonth()]!}
+            />
           </>
         )}
 
         {subTab === "receivables" && (
-          <ShiftReceivablesSection shifts={shifts} onReceive={setReceivingShift} />
+          <ShiftReceivablesSection shifts={shifts} onReceive={setReceivingShifts} />
         )}
 
         {subTab === "swaps" && (
           <ShiftSwapsSection
             swaps={shiftSwaps}
+            presetSwap={swapPreset}
+            onClearPreset={clearSwapPreset}
             onAdd={addShiftSwap}
             onToggleSettle={settleShiftSwap}
             onRemove={removeShiftSwap}
@@ -334,7 +558,7 @@ export default function ShiftsScreen() {
         )}
       </ScrollView>
 
-      {subTab === "calendar" && (
+      {subTab === "calendar" && !paintTemplate && (
         <Pressable
           testID="fab-add-shift"
           accessibilityLabel="Adicionar plantão ou escala"
@@ -370,13 +594,37 @@ export default function ShiftsScreen() {
         />
       )}
 
-      <ShiftReceiveModal shift={receivingShift} onClose={() => setReceivingShift(null)} onConfirm={handleConfirmReceive} />
-      <ShiftEditModal shift={editingShift} onClose={() => setEditingShift(null)} onSave={handleEditShift} />
+      <ShiftPhotoImportModal
+        visible={isPhotoImportOpen}
+        targetYearMonth={currentYearMonth}
+        shifts={shifts}
+        onClose={() => setIsPhotoImportOpen(false)}
+        onImport={async (items) => {
+          for (const item of items) {
+            await addShift(item);
+          }
+        }}
+      />
+
+      <ShiftReceiveModal
+        shifts={receivingShifts}
+        onClose={() => setReceivingShifts([])}
+        onConfirm={handleConfirmReceive}
+      />
+
+      <ShiftEditModal
+        shift={editingShift}
+        allShifts={shifts}
+        onClose={() => setEditingShift(null)}
+        onSave={handleEditShift}
+        onCreateSwap={handleCreateSwapFromShift}
+      />
 
       <ShiftRulesModal
         visible={isRulesModalOpen}
         shiftRules={shiftRules}
         onClose={() => setIsRulesModalOpen(false)}
+        onExtendRule={(id) => void handleExtendRule(id)}
         onDeleteRule={handleDeleteRule}
       />
 
@@ -384,14 +632,27 @@ export default function ShiftsScreen() {
         visible={isTemplatesModalOpen}
         shiftTemplates={shiftTemplates}
         onClose={() => setIsTemplatesModalOpen(false)}
-        onNewTemplate={() => setIsNewTemplateModalOpen(true)}
+        onNewTemplate={() => {
+          setEditingTemplate(null);
+          setIsNewTemplateModalOpen(true);
+        }}
+        onEditTemplate={(t) => {
+          setIsTemplatesModalOpen(false);
+          setEditingTemplate(t);
+          setIsNewTemplateModalOpen(true);
+        }}
         onDeleteTemplate={handleDeleteTemplate}
       />
 
       <NewShiftTemplateModal
         visible={isNewTemplateModalOpen}
-        onClose={() => setIsNewTemplateModalOpen(false)}
+        editing={editingTemplate}
+        onClose={() => {
+          setIsNewTemplateModalOpen(false);
+          setEditingTemplate(null);
+        }}
         onSave={addShiftTemplate}
+        onUpdate={updateShiftTemplate}
       />
     </View>
   );

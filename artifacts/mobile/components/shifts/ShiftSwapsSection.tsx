@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 
@@ -8,14 +8,22 @@ import { formatHours, parseHours } from "@/lib/shifts";
 import { summarizeShiftSwaps } from "@/lib/shiftSwaps";
 import type { ShiftSwap, ShiftSwapDirection } from "@/lib/types";
 
+export type SwapPreset = {
+  shiftName: string;
+  originalDate: string;
+  hours: number;
+};
+
 type Props = {
   swaps: ShiftSwap[];
+  presetSwap?: SwapPreset | null;
+  onClearPreset?: () => void;
   onAdd: (input: Omit<ShiftSwap, "id" | "status" | "createdAt" | "updatedAt">) => Promise<ShiftSwap>;
   onToggleSettle: (id: string) => Promise<void>;
   onRemove: (id: string) => Promise<void>;
 };
 
-export function ShiftSwapsSection({ swaps, onAdd, onToggleSettle, onRemove }: Props) {
+export function ShiftSwapsSection({ swaps, presetSwap, onClearPreset, onAdd, onToggleSettle, onRemove }: Props) {
   const colors = useColors();
   const [modalOpen, setModalOpen] = useState(false);
   const [direction, setDirection] = useState<ShiftSwapDirection>("owed_to_me");
@@ -25,6 +33,16 @@ export function ShiftSwapsSection({ swaps, onAdd, onToggleSettle, onRemove }: Pr
   const [hours, setHours] = useState("12");
   const [notes, setNotes] = useState("");
   const [showSettled, setShowSettled] = useState(false);
+
+  useEffect(() => {
+    if (!presetSwap) return;
+    setShiftName(presetSwap.shiftName);
+    setOriginalDate(presetSwap.originalDate);
+    setHours(String(presetSwap.hours));
+    setDirection("owed_to_me");
+    setModalOpen(true);
+    onClearPreset?.();
+  }, [presetSwap, onClearPreset]);
 
   const summary = useMemo(() => summarizeShiftSwaps(swaps), [swaps]);
 

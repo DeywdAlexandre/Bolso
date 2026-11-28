@@ -1,13 +1,29 @@
 import React, { useEffect, useState } from "react";
-import { Alert, Modal, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { Alert, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 
 import { useColors } from "@/hooks/useColors";
-import { parseDecimalPtBr } from "@/lib/format";
-import { findDuplicateShift, normalizeTime, parseHours, validateShiftForm } from "@/lib/shifts";
+import { formatDate, parseDecimalPtBr } from "@/lib/format";
+import { parseDateString } from "@/lib/invoiceImport";
+import { findDuplicateShift, findShiftConflicts, normalizeTime, parseHours, validateShiftForm } from "@/lib/shifts";
 import type { Shift, ShiftRecurrenceType, ShiftRule, ShiftTemplate } from "@/lib/types";
 import { PRESETS_COLORS, WEEKDAYS_SHORT } from "./constants";
 import { styles } from "./styles";
+
+const TIME_PRESETS = [
+  { label: "07–19", start: "07:00", end: "19:00" },
+  { label: "19–07", start: "19:00", end: "07:00" },
+  { label: "24h", start: "07:00", end: "07:00" },
+  { label: "07–13", start: "07:00", end: "13:00" },
+  { label: "13–19", start: "13:00", end: "19:00" },
+];
+
+const CYCLE_PRESETS = [
+  { label: "12×36", work: "12", off: "36" },
+  { label: "24×48", work: "24", off: "48" },
+  { label: "24×72", work: "24", off: "72" },
+  { label: "12×60", work: "12", off: "60" },
+];
 
 type NewShiftModalProps = {
   visible: boolean;
@@ -36,6 +52,8 @@ export function NewShiftModal({
   const [formType, setFormType] = useState<"ordinary" | "extra">("ordinary");
   const [formValue, setFormValue] = useState("");
   const [formLocation, setFormLocation] = useState("");
+  const [formExpectedPay, setFormExpectedPay] = useState("");
+  const [formNotes, setFormNotes] = useState("");
   const [formRecurrenceType, setFormRecurrenceType] = useState<ShiftRecurrenceType>("rotative");
   const [formWorkHours, setFormWorkHours] = useState("12");
   const [formOffHours, setFormOffHours] = useState("36");
@@ -52,6 +70,22 @@ export function NewShiftModal({
 
   const toggleWeekDay = (day: number) => {
     setFormWeekDays((prev) => (prev.includes(day) ? prev.filter((d) => d !== day) : [...prev, day]));
+  };
+
+  const resetAndClose = () => {
+    setFormName("");
+    setFormValue("");
+    setFormLocation("");
+    setFormExpectedPay("");
+    setFormNotes("");
+    setFormMode("single");
+    onClose();
+  };
+
+  const saveSingle = async (payload: Omit<Shift, "id" | "createdAt">) => {
+    await onAddSingle(payload);
+    Alert.alert("Sucesso", "Plantão adicionado.");
+    resetAndClose();
   };
 
   const handleSave = async () => {
@@ -73,58 +107,83 @@ export function NewShiftModal({
       return;
     }
 
+    let expectedPayDate: string | undefined;
+    if (formMode === "single" && formType === "extra" && formExpectedPay.trim()) {
+      const parsed = parseDateString(formExpectedPay);
+      if (!parsed) {
+        Alert.alert("Previsão de pagamento", "Use o formato DD/MM/AAAA, por exemplo 15/12/2026.");
+        return;
+      }
+      expectedPayDate = parsed;
+    }
+
     const startTime = normalizeTime(formStartTime)!;
     const endTime = normalizeTime(formEndTime)!;
     const valueNum = formType === "extra" ? parseDecimalPtBr(formValue) : undefined;
     const name = formName.trim();
     const location = formLocation.trim() || undefined;
+    const notes = formNotes.trim() || undefined;
 
     if (formMode === "single") {
       if (findDuplicateShift(shifts, { date: selectedDateStr, name, startTime })) {
         Alert.alert("Plantão repetido", `Já existe "${name}" às ${startTime} neste dia.`);
         return;
       }
-      await onAddSingle({
+
+      const payload: Omit<Shift, "id" | "createdAt"> = {
         name,
         type: formType,
         value: valueNum,
         location,
+        expectedPayDate,
         date: selectedDateStr,
         startTime,
         endTime,
         color: formColor,
+        notes,
         isPaid: false,
-      });
-      Alert.alert("Sucesso", "Plantão adicionado.");
-    } else {
-      const rule = await onAddRule({
-        name,
-        type: formType,
-        value: valueNum,
-        location,
-        recurrenceType: formRecurrenceType,
-        workHours: formRecurrenceType === "rotative" ? workHours : undefined,
-        offHours: formRecurrenceType === "rotative" ? offHours : undefined,
-        startDate: selectedDateStr,
-        weekDays: formRecurrenceType === "weekly" ? formWeekDays : undefined,
-        startTime,
-        endTime,
-        color: formColor,
-      });
+      };
 
-      const created = await onGenerateFromRule(rule.id, 3);
-      Alert.alert("Sucesso", `Escala criada: ${created} plantões agendados nos próximos 3 meses.`);
+      const conflicts = findShiftConflicts(shifts, { date: selectedDateStr, startTime, endTime });
+      if (conflicts.length > 0) {
+        const msg = `Este horário conflita com "${conflicts[0]!.name}" (${conflicts[0]!.startTime}–${conflicts[0]!.endTime} em ${formatDate(conflicts[0]!.date)}). Deseja adicionar mesmo assim?`;
+        if (Platform.OS === "web") {
+          if (!window.confirm(msg)) return;
+        } else {
+          Alert.alert("Conflito de horário", msg, [
+            { text: "Revisar", style: "cancel" },
+            { text: "Adicionar mesmo assim", onPress: () => void saveSingle(payload) },
+          ]);
+          return;
+        }
+      }
+
+      await saveSingle(payload);
+      return;
     }
 
-    setFormName("");
-    setFormValue("");
-    setFormLocation("");
-    setFormMode("single");
-    onClose();
+    const rule = await onAddRule({
+      name,
+      type: formType,
+      value: valueNum,
+      location,
+      recurrenceType: formRecurrenceType,
+      workHours: formRecurrenceType === "rotative" ? workHours : undefined,
+      offHours: formRecurrenceType === "rotative" ? offHours : undefined,
+      startDate: selectedDateStr,
+      weekDays: formRecurrenceType === "weekly" ? formWeekDays : undefined,
+      startTime,
+      endTime,
+      color: formColor,
+    });
+
+    const created = await onGenerateFromRule(rule.id, 3);
+    Alert.alert("Sucesso", `Escala criada: ${created} plantões agendados nos próximos 3 meses.`);
+    resetAndClose();
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent>
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.modalBg}>
         <View style={[styles.modalContent, { backgroundColor: colors.background }]}>
           <View style={styles.modalHeader}>
@@ -134,7 +193,7 @@ export function NewShiftModal({
             </Pressable>
           </View>
 
-          <ScrollView contentContainerStyle={{ gap: 20, paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
+          <ScrollView contentContainerStyle={{ gap: 18, paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
             <View style={[styles.toggleGroup, { backgroundColor: colors.muted }]}>
               <Pressable
                 onPress={() => setFormMode("single")}
@@ -162,7 +221,9 @@ export function NewShiftModal({
                       onPress={() => {
                         setFormName(temp.name);
                         setFormType(temp.type);
-                        setFormValue(temp.value ? temp.value.toString() : "");
+                        setFormValue(temp.value ? temp.value.toString().replace(".", ",") : "");
+                        setFormLocation(temp.location ?? "");
+                        setFormNotes(temp.notes ?? "");
                         setFormStartTime(temp.startTime);
                         setFormEndTime(temp.endTime);
                         if (temp.color) setFormColor(temp.color);
@@ -226,18 +287,69 @@ export function NewShiftModal({
             </View>
 
             {formType === "extra" && (
-              <View style={styles.inputContainer}>
-                <Text style={[styles.inputLabel, { color: colors.mutedForeground }]}>Valor por Plantão (R$)</Text>
-                <TextInput
-                  value={formValue}
-                  onChangeText={setFormValue}
-                  placeholder="0,00"
-                  keyboardType="numeric"
-                  placeholderTextColor={colors.mutedForeground}
-                  style={[styles.input, { color: colors.foreground, backgroundColor: colors.card, borderColor: colors.border }]}
-                />
+              <View style={styles.row}>
+                <View style={[styles.inputContainer, { flex: 1 }]}>
+                  <Text style={[styles.inputLabel, { color: colors.mutedForeground }]}>Valor (R$)</Text>
+                  <TextInput
+                    value={formValue}
+                    onChangeText={setFormValue}
+                    placeholder="0,00"
+                    keyboardType="decimal-pad"
+                    placeholderTextColor={colors.mutedForeground}
+                    style={[styles.input, { color: colors.foreground, backgroundColor: colors.card, borderColor: colors.border }]}
+                  />
+                </View>
+                {formMode === "single" && (
+                  <View style={[styles.inputContainer, { flex: 1 }]}>
+                    <Text style={[styles.inputLabel, { color: colors.mutedForeground }]}>Prev. pagto (opc.)</Text>
+                    <TextInput
+                      value={formExpectedPay}
+                      onChangeText={setFormExpectedPay}
+                      placeholder="DD/MM/AAAA"
+                      keyboardType="numbers-and-punctuation"
+                      placeholderTextColor={colors.mutedForeground}
+                      style={[styles.input, { color: colors.foreground, backgroundColor: colors.card, borderColor: colors.border }]}
+                    />
+                  </View>
+                )}
               </View>
             )}
+
+            <View style={styles.inputContainer}>
+              <Text style={[styles.inputLabel, { color: colors.mutedForeground }]}>Horário rápido</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                {TIME_PRESETS.map((p) => {
+                  const active = formStartTime === p.start && formEndTime === p.end;
+                  return (
+                    <Pressable
+                      key={p.label}
+                      onPress={() => {
+                        setFormStartTime(p.start);
+                        setFormEndTime(p.end);
+                      }}
+                      style={{
+                        paddingHorizontal: 12,
+                        paddingVertical: 7,
+                        borderRadius: 999,
+                        borderWidth: 1,
+                        borderColor: active ? colors.primary : colors.border,
+                        backgroundColor: active ? colors.primary + "1F" : colors.card,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontFamily: "Inter_600SemiBold",
+                          color: active ? colors.primary : colors.mutedForeground,
+                        }}
+                      >
+                        {p.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
 
             <View style={styles.row}>
               <View style={[styles.inputContainer, { flex: 1 }]}>
@@ -263,7 +375,7 @@ export function NewShiftModal({
             </View>
 
             {formMode === "recurrent" && (
-              <View style={{ gap: 20 }}>
+              <View style={{ gap: 16 }}>
                 <View style={styles.inputContainer}>
                   <Text style={[styles.inputLabel, { color: colors.mutedForeground }]}>Tipo de Recorrência</Text>
                   <View style={[styles.toggleGroup, { backgroundColor: colors.muted }]}>
@@ -283,24 +395,58 @@ export function NewShiftModal({
                 </View>
 
                 {formRecurrenceType === "rotative" ? (
-                  <View style={styles.row}>
-                    <View style={[styles.inputContainer, { flex: 1 }]}>
-                      <Text style={[styles.inputLabel, { color: colors.mutedForeground }]}>Horas Trabalhadas</Text>
-                      <TextInput
-                        value={formWorkHours}
-                        onChangeText={setFormWorkHours}
-                        keyboardType="numeric"
-                        style={[styles.input, { color: colors.foreground, backgroundColor: colors.card, borderColor: colors.border }]}
-                      />
+                  <View style={{ gap: 12 }}>
+                    <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+                      {CYCLE_PRESETS.map((cp) => {
+                        const active = formWorkHours === cp.work && formOffHours === cp.off;
+                        return (
+                          <Pressable
+                            key={cp.label}
+                            onPress={() => {
+                              setFormWorkHours(cp.work);
+                              setFormOffHours(cp.off);
+                            }}
+                            style={{
+                              paddingHorizontal: 12,
+                              paddingVertical: 7,
+                              borderRadius: 999,
+                              borderWidth: 1,
+                              borderColor: active ? colors.primary : colors.border,
+                              backgroundColor: active ? colors.primary + "1F" : colors.card,
+                            }}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 12,
+                                fontFamily: "Inter_600SemiBold",
+                                color: active ? colors.primary : colors.mutedForeground,
+                              }}
+                            >
+                              {cp.label}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
                     </View>
-                    <View style={[styles.inputContainer, { flex: 1 }]}>
-                      <Text style={[styles.inputLabel, { color: colors.mutedForeground }]}>Horas de Folga</Text>
-                      <TextInput
-                        value={formOffHours}
-                        onChangeText={setFormOffHours}
-                        keyboardType="numeric"
-                        style={[styles.input, { color: colors.foreground, backgroundColor: colors.card, borderColor: colors.border }]}
-                      />
+                    <View style={styles.row}>
+                      <View style={[styles.inputContainer, { flex: 1 }]}>
+                        <Text style={[styles.inputLabel, { color: colors.mutedForeground }]}>Horas Trabalhadas</Text>
+                        <TextInput
+                          value={formWorkHours}
+                          onChangeText={setFormWorkHours}
+                          keyboardType="numeric"
+                          style={[styles.input, { color: colors.foreground, backgroundColor: colors.card, borderColor: colors.border }]}
+                        />
+                      </View>
+                      <View style={[styles.inputContainer, { flex: 1 }]}>
+                        <Text style={[styles.inputLabel, { color: colors.mutedForeground }]}>Horas de Folga</Text>
+                        <TextInput
+                          value={formOffHours}
+                          onChangeText={setFormOffHours}
+                          keyboardType="numeric"
+                          style={[styles.input, { color: colors.foreground, backgroundColor: colors.card, borderColor: colors.border }]}
+                        />
+                      </View>
                     </View>
                   </View>
                 ) : (
@@ -334,6 +480,19 @@ export function NewShiftModal({
                     </View>
                   </View>
                 )}
+              </View>
+            )}
+
+            {formMode === "single" && (
+              <View style={styles.inputContainer}>
+                <Text style={[styles.inputLabel, { color: colors.mutedForeground }]}>Observações (opcional)</Text>
+                <TextInput
+                  value={formNotes}
+                  onChangeText={setFormNotes}
+                  placeholder="Setor, cobertura de colega, observações..."
+                  placeholderTextColor={colors.mutedForeground}
+                  style={[styles.input, { color: colors.foreground, backgroundColor: colors.card, borderColor: colors.border }]}
+                />
               </View>
             )}
 

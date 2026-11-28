@@ -13,14 +13,22 @@ type Props = {
   shiftTemplates: ShiftTemplate[];
   onClose: () => void;
   onNewTemplate: () => void;
+  onEditTemplate?: (template: ShiftTemplate) => void;
   onDeleteTemplate: (id: string) => void;
 };
 
-export function ShiftTemplatesModal({ visible, shiftTemplates, onClose, onNewTemplate, onDeleteTemplate }: Props) {
+export function ShiftTemplatesModal({
+  visible,
+  shiftTemplates,
+  onClose,
+  onNewTemplate,
+  onEditTemplate,
+  onDeleteTemplate,
+}: Props) {
   const colors = useColors();
 
   return (
-    <Modal visible={visible} animationType="slide" transparent>
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.modalBg}>
         <View style={[styles.modalContent, { backgroundColor: colors.background, maxHeight: "80%" }]}>
           <View style={styles.modalHeader}>
@@ -43,7 +51,7 @@ export function ShiftTemplatesModal({ visible, shiftTemplates, onClose, onNewTem
             <View style={{ padding: 40, alignItems: "center" }}>
               <Feather name="list" size={32} color={colors.mutedForeground} style={{ marginBottom: 12 }} />
               <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
-                Nenhum modelo cadastrado. Crie modelos de plantões extras ou fixos para acoplar facilmente em qualquer dia.
+                Nenhum modelo cadastrado. Crie modelos de plantões extras ou fixos para pintar o calendário rapidamente.
               </Text>
             </View>
           ) : (
@@ -57,9 +65,10 @@ export function ShiftTemplatesModal({ visible, shiftTemplates, onClose, onNewTem
                   <View style={{ flex: 1, gap: 2 }}>
                     <Text style={[styles.ruleName, { color: colors.foreground }]}>{item.name}</Text>
                     <Text style={[styles.ruleMeta, { color: colors.mutedForeground }]}>
-                      {item.type === "extra" ? "Extra (Remunerado)" : "Ordinário (Fixo)"}
+                      {item.type === "extra" ? "Extra" : "Ordinário"}
                       {" · "}
                       {item.startTime} às {item.endTime}
+                      {item.location ? ` · ${item.location}` : ""}
                     </Text>
                     {item.type === "extra" && (
                       <Text style={[styles.ruleValue, { color: colors.income }]}>
@@ -67,6 +76,11 @@ export function ShiftTemplatesModal({ visible, shiftTemplates, onClose, onNewTem
                       </Text>
                     )}
                   </View>
+                  {onEditTemplate && (
+                    <Pressable onPress={() => onEditTemplate(item)} hitSlop={10} accessibilityLabel={`Editar modelo ${item.name}`}>
+                      <Feather name="edit-2" size={16} color={colors.mutedForeground} />
+                    </Pressable>
+                  )}
                   <Pressable onPress={() => onDeleteTemplate(item.id)} hitSlop={12} accessibilityLabel={`Excluir modelo ${item.name}`}>
                     <Feather name="trash-2" size={18} color={colors.destructive} />
                   </Pressable>

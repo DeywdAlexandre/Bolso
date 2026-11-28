@@ -40,6 +40,7 @@ export default function HomeScreen() {
     goals,
     shifts,
     shiftRules,
+    shiftSwaps,
     balances,
   } = useAppData();
 
@@ -135,6 +136,7 @@ export default function HomeScreen() {
             <ShiftsWidget
               shifts={shifts}
               shiftRules={shiftRules}
+              shiftSwaps={shiftSwaps}
               showValue={showValue}
             />
           )}

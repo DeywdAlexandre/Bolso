@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { parseDecimalPtBr } from "./format";
 import {
-  findDuplicateShift, formatHours, generateRuleShifts, horizonDay, monthStats, nextShift, normalizeTime,
+  findDuplicateShift, findShiftConflicts, formatHours, generateRuleShifts, horizonDay, monthInsights, monthStats, nextShift, normalizeTime,
   parseHours, planRuleExtension, shiftHours, shiftsAfterRuleRemoval, validateShiftForm,
 } from "./shifts";
 import type { Shift, ShiftRule } from "./types";
@@ -223,5 +223,35 @@ describe("duplicatas e totais do mês", () => {
       shift({ date: "2026-11-01", type: "extra", value: 999 }),
     ];
     expect(monthStats(list, "2026-10")).toEqual({ countOrdinary: 1, countExtra: 2, extraTotal: 450.5, extraPaid: 300, hours: 30 });
+  });
+
+  it("findShiftConflicts detecta sobreposições no mesmo dia e atravessando a meia-noite sem falsos positivos", () => {
+    const list = [
+      shift({ id: "d1", date: "2026-10-10", startTime: "07:00", endTime: "19:00" }),
+      shift({ id: "n1", date: "2026-10-10", startTime: "19:00", endTime: "07:00" }), // encosta às 19h (não conflita)
+    ];
+    // Adjacente 19h -> 07h não conflita com 07h -> 19h
+    expect(findShiftConflicts(list, { date: "2026-10-10", startTime: "19:00", endTime: "07:00" }, "n1")).toHaveLength(0);
+    // Sobrepõe o diurno
+    expect(findShiftConflicts(list, { date: "2026-10-10", startTime: "13:00", endTime: "19:00" }).map((s) => s.id)).toEqual(["d1"]);
+    // Dia seguinte 06:00-12:00 conflita com noturno 19:00-07:00 do dia anterior!
+    expect(findShiftConflicts(list, { date: "2026-10-11", startTime: "06:00", endTime: "12:00" }).map((s) => s.id)).toEqual(["n1"]);
+    // Dia seguinte 07:00-19:00 encosta no fim do noturno (07:00) -> sem conflito
+    expect(findShiftConflicts(list, { date: "2026-10-11", startTime: "07:00", endTime: "19:00" })).toHaveLength(0);
+  });
+
+  it("monthInsights calcula dias trabalhados, folgas, sequência máxima, R$/h extra e locais", () => {
+    const list = [
+      shift({ id: "a", date: "2026-10-01", location: "Santa Casa", type: "ordinary" }),
+      shift({ id: "b", date: "2026-10-02", location: "Santa Casa", type: "extra", value: 600, startTime: "07:00", endTime: "19:00" }),
+      shift({ id: "c", date: "2026-10-03", location: "UPA", type: "extra", value: 300, startTime: "07:00", endTime: "13:00" }),
+    ];
+    const ins = monthInsights(list, 2026, 9); // Outubro (31 dias)
+    expect(ins.workedDays).toBe(3);
+    expect(ins.offDays).toBe(28);
+    expect(ins.maxConsecutiveDays).toBe(3);
+    expect(ins.hourlyRateExtra).toBe(50); // 900 / 18h = 50/h
+    expect(ins.byLocation[0]).toEqual({ location: "Santa Casa", count: 2, hours: 24, extraTotal: 600 });
+    expect(ins.conflictDays).toEqual([]);
   });
 });

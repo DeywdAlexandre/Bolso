@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, Modal, Pressable, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Modal, Pressable, ScrollView, Switch, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 
 import { AccountMethodFields } from "@/components/accounts/AccountMethodFields";
@@ -8,16 +8,23 @@ import { useSettings } from "@/contexts/SettingsContext";
 import { useAccountChoice } from "@/hooks/useAccountChoice";
 import { useColors } from "@/hooks/useColors";
 import { formatCurrency, formatDate, fromIsoDay, toIsoDay } from "@/lib/format";
+import { roundMoney } from "@/lib/money";
 import type { PaymentMethod, Shift } from "@/lib/types";
 
 import { styles } from "./styles";
 
-export type ReceiveDetails = { accountId?: string; paymentMethod?: PaymentMethod; day: string };
+export type ReceiveDetails = {
+  accountId?: string;
+  paymentMethod?: PaymentMethod;
+  day: string;
+  /** Em lote: lançar como uma única entrada no extrato (Pix único) ou uma por plantão. */
+  singleTransaction: boolean;
+};
 
 type Props = {
-  shift: Shift | null;
+  shifts: Shift[];
   onClose: () => void;
-  onConfirm: (shift: Shift, details: ReceiveDetails) => Promise<void>;
+  onConfirm: (shifts: Shift[], details: ReceiveDetails) => Promise<void>;
 };
 
 const addDays = (day: string, n: number) => {
@@ -26,34 +33,44 @@ const addDays = (day: string, n: number) => {
   return toIsoDay(d);
 };
 
-/** Ao marcar um plantão extra como recebido: em que conta caiu e em que dia. */
-export function ShiftReceiveModal({ shift, onClose, onConfirm }: Props) {
+/** Ao marcar 1 ou mais plantões extras como recebidos: em que conta caiu, em que dia e se agrupa no extrato. */
+export function ShiftReceiveModal({ shifts, onClose, onConfirm }: Props) {
   const colors = useColors();
   const { accounts } = useAppData();
   const { updateSettings } = useSettings();
   const { accountId, setAccountId, paymentMethod, setPaymentMethod } = useAccountChoice(true);
   const [day, setDay] = useState(() => toIsoDay(new Date()));
+  const [singleTransaction, setSingleTransaction] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  // Cada plantão abre com "hoje" (o dia em que você está marcando), não com o dia do plantão.
+  const key = shifts.map((s) => s.id).join(",");
   useEffect(() => {
-    if (shift) setDay(toIsoDay(new Date()));
-  }, [shift?.id]);
+    if (shifts.length > 0) {
+      setDay(toIsoDay(new Date()));
+      setSingleTransaction(true);
+    }
+  }, [key]);
 
-  if (!shift) return null;
+  if (shifts.length === 0) return null;
+
+  const isBatch = shifts.length > 1;
+  const first = shifts[0]!;
+  const totalAmount = roundMoney(shifts.reduce((sum, s) => sum + (s.value || 0), 0));
 
   const today = toIsoDay(new Date());
   const chips = [
     { label: "Hoje", value: today },
     { label: "Ontem", value: addDays(today, -1) },
-    ...(shift.date !== today && shift.date !== addDays(today, -1) ? [{ label: "Dia do plantão", value: shift.date }] : []),
+    ...(!isBatch && first.date !== today && first.date !== addDays(today, -1)
+      ? [{ label: "Dia do plantão", value: first.date }]
+      : []),
   ];
 
   const confirm = async () => {
     setSaving(true);
     try {
       if (accountId) await updateSettings({ lastAccountId: accountId });
-      await onConfirm(shift, { accountId, paymentMethod, day });
+      await onConfirm(shifts, { accountId, paymentMethod, day, singleTransaction });
     } finally {
       setSaving(false);
     }
@@ -64,7 +81,9 @@ export function ShiftReceiveModal({ shift, onClose, onConfirm }: Props) {
       <View style={styles.modalBg}>
         <View style={[styles.modalContent, { backgroundColor: colors.background }]}>
           <View style={styles.modalHeader}>
-            <Text style={[styles.modalTitle, { color: colors.foreground }]}>Receber plantão</Text>
+            <Text style={[styles.modalTitle, { color: colors.foreground }]}>
+              {isBatch ? `Receber ${shifts.length} plantões` : "Receber plantão"}
+            </Text>
             <Pressable onPress={onClose} hitSlop={12} accessibilityLabel="Fechar">
               <Feather name="x" size={24} color={colors.foreground} />
             </Pressable>
@@ -72,15 +91,54 @@ export function ShiftReceiveModal({ shift, onClose, onConfirm }: Props) {
 
           <ScrollView contentContainerStyle={{ gap: 18, paddingBottom: 40 }} showsVerticalScrollIndicator={false}>
             <View style={{ gap: 2 }}>
-              <Text style={{ color: colors.foreground, fontFamily: "Inter_600SemiBold", fontSize: 15 }}>{shift.name}</Text>
-              <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>Plantão de {formatDate(shift.date)}</Text>
-              <Text style={{ color: colors.income, fontFamily: "Inter_700Bold", fontSize: 22, marginTop: 4 }}>
-                {formatCurrency(shift.value || 0)}
+              <Text style={{ color: colors.foreground, fontFamily: "Inter_600SemiBold", fontSize: 15 }}>
+                {isBatch ? `${shifts.length} plantões extras selecionados` : first.name}
+              </Text>
+              <Text style={{ color: colors.mutedForeground, fontSize: 12 }}>
+                {isBatch
+                  ? shifts.map((s) => formatDate(s.date)).slice(0, 4).join(" · ") +
+                    (shifts.length > 4 ? ` +${shifts.length - 4}` : "")
+                  : `Plantão de ${formatDate(first.date)}${first.location ? ` · ${first.location}` : ""}`}
+              </Text>
+              <Text style={{ color: colors.income, fontFamily: "Inter_700Bold", fontSize: 24, marginTop: 4 }}>
+                {formatCurrency(totalAmount)}
               </Text>
             </View>
 
+            {isBatch && (
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 12,
+                  padding: 12,
+                  borderRadius: 14,
+                  borderWidth: 1,
+                  backgroundColor: colors.card,
+                  borderColor: colors.border,
+                }}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: colors.foreground, fontFamily: "Inter_600SemiBold", fontSize: 13.5 }}>
+                    Lançar como 1 entrada única
+                  </Text>
+                  <Text style={{ color: colors.mutedForeground, fontSize: 11.5 }}>
+                    Ideal quando o hospital deposita tudo num único Pix
+                  </Text>
+                </View>
+                <Switch
+                  value={singleTransaction}
+                  onValueChange={setSingleTransaction}
+                  trackColor={{ false: colors.muted, true: colors.primary + "55" }}
+                  thumbColor={singleTransaction ? colors.primary : "#777"}
+                />
+              </View>
+            )}
+
             <View style={{ gap: 8 }}>
-              <Text style={{ color: colors.mutedForeground, fontSize: 12, fontFamily: "Inter_600SemiBold" }}>Dia em que recebeu</Text>
+              <Text style={{ color: colors.mutedForeground, fontSize: 12, fontFamily: "Inter_600SemiBold" }}>
+                Dia em que recebeu
+              </Text>
               <View
                 style={{
                   flexDirection: "row",
@@ -97,7 +155,9 @@ export function ShiftReceiveModal({ shift, onClose, onConfirm }: Props) {
                 <Pressable onPress={() => setDay(addDays(day, -1))} hitSlop={8} accessibilityLabel="Dia anterior">
                   <Feather name="chevron-left" size={20} color={colors.foreground} />
                 </Pressable>
-                <Text style={{ color: colors.foreground, fontSize: 15, fontFamily: "Inter_600SemiBold" }}>{formatDate(day)}</Text>
+                <Text style={{ color: colors.foreground, fontSize: 15, fontFamily: "Inter_600SemiBold" }}>
+                  {formatDate(day)}
+                </Text>
                 <Pressable onPress={() => setDay(addDays(day, 1))} hitSlop={8} accessibilityLabel="Próximo dia">
                   <Feather name="chevron-right" size={20} color={colors.foreground} />
                 </Pressable>
@@ -118,7 +178,13 @@ export function ShiftReceiveModal({ shift, onClose, onConfirm }: Props) {
                         backgroundColor: active ? colors.primary + "22" : colors.card,
                       }}
                     >
-                      <Text style={{ fontSize: 12, fontFamily: "Inter_600SemiBold", color: active ? colors.primary : colors.mutedForeground }}>
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontFamily: "Inter_600SemiBold",
+                          color: active ? colors.primary : colors.mutedForeground,
+                        }}
+                      >
                         {c.label}
                       </Text>
                     </Pressable>
@@ -155,7 +221,9 @@ export function ShiftReceiveModal({ shift, onClose, onConfirm }: Props) {
               {saving ? (
                 <ActivityIndicator color={colors.primaryForeground} />
               ) : (
-                <Text style={{ color: colors.primaryForeground, fontFamily: "Inter_700Bold", fontSize: 16 }}>Confirmar recebimento</Text>
+                <Text style={{ color: colors.primaryForeground, fontFamily: "Inter_700Bold", fontSize: 16 }}>
+                  {isBatch ? `Confirmar lote (${formatCurrency(totalAmount)})` : "Confirmar recebimento"}
+                </Text>
               )}
             </Pressable>
           </ScrollView>

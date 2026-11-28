@@ -270,3 +270,131 @@ export function monthStats(shifts: Shift[], monthPrefix: string): MonthStats {
   stats.extraPaid = Math.round(stats.extraPaid * 100) / 100;
   return stats;
 }
+
+// ---------------------------------------------------------------------------
+// Conflitos de horário e Insights do mês
+// ---------------------------------------------------------------------------
+
+function shiftIntervalMs(s: Pick<Shift, "date" | "startTime" | "endTime">): [number, number] | null {
+  const start = normalizeTime(s.startTime);
+  const end = normalizeTime(s.endTime);
+  if (!start || !end) return null;
+  const dayMs = localDayStart(s.date).getTime();
+  const startMin = toMinutes(start);
+  let endMin = toMinutes(end);
+  if (endMin <= startMin) endMin += 24 * 60; // plantão noturno que atravessa a meia-noite
+  return [dayMs + startMin * 60_000, dayMs + endMin * 60_000];
+}
+
+/**
+ * Retorna plantões existentes cujo intervalo de horário se sobrepõe ao candidato
+ * (considerando inclusive plantões noturnos que entram na madrugada do dia seguinte).
+ */
+export function findShiftConflicts(
+  shifts: Shift[],
+  candidate: Pick<Shift, "date" | "startTime" | "endTime">,
+  excludeId?: string,
+): Shift[] {
+  const target = shiftIntervalMs(candidate);
+  if (!target) return [];
+  const [tStart, tEnd] = target;
+  const prevDay = addDaysIso(candidate.date, -1);
+  const nextDay = addDaysIso(candidate.date, 1);
+
+  return shifts.filter((s) => {
+    if (excludeId && s.id === excludeId) return false;
+    if (s.date < prevDay || s.date > nextDay) return false;
+    const interval = shiftIntervalMs(s);
+    if (!interval) return false;
+    const [sStart, sEnd] = interval;
+    return sStart < tEnd && tStart < sEnd;
+  });
+}
+
+export type LocationBreakdown = {
+  location: string;
+  count: number;
+  hours: number;
+  extraTotal: number;
+};
+
+export type MonthInsights = {
+  totalDays: number;
+  workedDays: number;
+  offDays: number;
+  maxConsecutiveDays: number;
+  extraHours: number;
+  hourlyRateExtra: number | null;
+  byLocation: LocationBreakdown[];
+  conflictDays: string[];
+};
+
+/** Métricas avançadas do mês: dias trabalhados vs folgas, maior sequência seguida, R$/h extra, locais e conflitos. */
+export function monthInsights(shifts: Shift[], year: number, monthIndex: number): MonthInsights {
+  const prefix = `${year}-${pad(monthIndex + 1)}`;
+  const totalDays = new Date(year, monthIndex + 1, 0).getDate();
+  const monthShifts = shifts.filter((s) => s.date.startsWith(prefix));
+
+  const workedSet = new Set<number>();
+  let extraHours = 0;
+  let extraTotal = 0;
+  const locMap = new Map<string, LocationBreakdown>();
+  const conflictSet = new Set<string>();
+
+  for (const s of monthShifts) {
+    const dayNum = Number(s.date.slice(8, 10));
+    if (dayNum >= 1 && dayNum <= totalDays) workedSet.add(dayNum);
+
+    const h = shiftHours(s.startTime, s.endTime);
+    if (s.type === "extra") {
+      extraHours += h;
+      extraTotal += s.value ?? 0;
+    }
+
+    const loc = s.location?.trim() || "Sem local";
+    const cur = locMap.get(loc);
+    if (cur) {
+      cur.count += 1;
+      cur.hours += h;
+      if (s.type === "extra") cur.extraTotal = Math.round((cur.extraTotal + (s.value ?? 0)) * 100) / 100;
+    } else {
+      locMap.set(loc, {
+        location: loc,
+        count: 1,
+        hours: h,
+        extraTotal: s.type === "extra" ? Math.round((s.value ?? 0) * 100) / 100 : 0,
+      });
+    }
+
+    if (findShiftConflicts(shifts, s, s.id).length > 0) {
+      conflictSet.add(s.date);
+    }
+  }
+
+  let maxConsecutiveDays = 0;
+  let streak = 0;
+  for (let d = 1; d <= totalDays; d++) {
+    if (workedSet.has(d)) {
+      streak++;
+      if (streak > maxConsecutiveDays) maxConsecutiveDays = streak;
+    } else {
+      streak = 0;
+    }
+  }
+
+  const workedDays = workedSet.size;
+  const offDays = Math.max(0, totalDays - workedDays);
+  const hourlyRateExtra = extraHours > 0 && extraTotal > 0 ? Math.round((extraTotal / extraHours) * 100) / 100 : null;
+  const byLocation = [...locMap.values()].sort((a, b) => b.hours - a.hours || b.extraTotal - a.extraTotal);
+
+  return {
+    totalDays,
+    workedDays,
+    offDays,
+    maxConsecutiveDays,
+    extraHours,
+    hourlyRateExtra,
+    byLocation,
+    conflictDays: [...conflictSet].sort(),
+  };
+}

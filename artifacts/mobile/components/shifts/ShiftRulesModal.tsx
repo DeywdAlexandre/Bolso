@@ -3,7 +3,7 @@ import { FlatList, Modal, Pressable, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 
 import { useColors } from "@/hooks/useColors";
-import { formatCurrency } from "@/lib/format";
+import { formatCurrency, formatDate } from "@/lib/format";
 import type { ShiftRule } from "@/lib/types";
 
 import { styles } from "./styles";
@@ -12,14 +12,15 @@ type Props = {
   visible: boolean;
   shiftRules: ShiftRule[];
   onClose: () => void;
+  onExtendRule?: (id: string) => void;
   onDeleteRule: (id: string) => void;
 };
 
-export function ShiftRulesModal({ visible, shiftRules, onClose, onDeleteRule }: Props) {
+export function ShiftRulesModal({ visible, shiftRules, onClose, onExtendRule, onDeleteRule }: Props) {
   const colors = useColors();
 
   return (
-    <Modal visible={visible} animationType="slide" transparent>
+    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
       <View style={styles.modalBg}>
         <View style={[styles.modalContent, { backgroundColor: colors.background, maxHeight: "80%" }]}>
           <View style={styles.modalHeader}>
@@ -50,17 +51,39 @@ export function ShiftRulesModal({ visible, shiftRules, onClose, onDeleteRule }: 
                       <Text style={[styles.ruleName, { color: colors.foreground }]}>{item.name}</Text>
                       <Text style={[styles.ruleMeta, { color: colors.mutedForeground }]}>
                         {isRotative
-                          ? `Rotativo: ${item.workHours}h por ${item.offHours}h`
+                          ? `Ciclo ${item.workHours}×${item.offHours}`
                           : "Semanal Fixa"}
                         {" · "}
-                        {item.startTime} às {item.endTime}
+                        {item.startTime}–{item.endTime}
+                        {item.location ? ` · ${item.location}` : ""}
                       </Text>
+                      {item.generatedUntil && (
+                        <Text style={{ color: colors.mutedForeground, fontSize: 11, fontFamily: "Inter_400Regular" }}>
+                          Gerada até {formatDate(item.generatedUntil)}
+                        </Text>
+                      )}
                       {item.type === "extra" && (
                         <Text style={[styles.ruleValue, { color: colors.income }]}>
                           {formatCurrency(item.value || 0)} / plantão
                         </Text>
                       )}
                     </View>
+                    {onExtendRule && (
+                      <Pressable
+                        onPress={() => onExtendRule(item.id)}
+                        hitSlop={8}
+                        style={{
+                          paddingHorizontal: 9,
+                          paddingVertical: 5,
+                          borderRadius: 8,
+                          backgroundColor: colors.primary + "1A",
+                        }}
+                      >
+                        <Text style={{ color: colors.primary, fontSize: 11, fontFamily: "Inter_700Bold" }}>
+                          +6m
+                        </Text>
+                      </Pressable>
+                    )}
                     <Pressable onPress={() => onDeleteRule(item.id)} hitSlop={12} accessibilityLabel={`Excluir escala ${item.name}`}>
                       <Feather name="trash-2" size={18} color={colors.destructive} />
                     </Pressable>

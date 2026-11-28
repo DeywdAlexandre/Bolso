@@ -6,11 +6,13 @@ import { router } from "expo-router";
 import { useColors } from "@/hooks/useColors";
 import { formatCurrency, formatDate, fromIsoDay, toIsoDay } from "@/lib/format";
 import { nextShift as nextShiftFrom } from "@/lib/shifts";
-import type { Shift, ShiftRule } from "@/lib/types";
+import { summarizeShiftSwaps, summarizeUnpaidShifts } from "@/lib/shiftSwaps";
+import type { Shift, ShiftRule, ShiftSwap } from "@/lib/types";
 
 interface ShiftsWidgetProps {
   shifts: Shift[];
   shiftRules: ShiftRule[];
+  shiftSwaps?: ShiftSwap[];
   showValue: boolean;
 }
 
@@ -20,7 +22,7 @@ const MONTHS_LABEL = [
   "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"
 ];
 
-export function ShiftsWidget({ shifts, shiftRules, showValue }: ShiftsWidgetProps) {
+export function ShiftsWidget({ shifts, shiftSwaps = [], showValue }: ShiftsWidgetProps) {
   const colors = useColors();
 
   const now = new Date();
@@ -47,7 +49,7 @@ export function ShiftsWidget({ shifts, shiftRules, showValue }: ShiftsWidgetProp
   // Hoje só vale se o plantão ainda não terminou (um de 07h às 19h some do "próximo" às 20h).
   const nextShift = nextShiftFrom(shifts, now);
 
-  // 3. Calcular ganhos extras do mês atual
+  // 3. Calcular ganhos extras do mês atual + alertas (atrasados e permutas pendentes)
   const [currYearNum, currMonthNum] = todayStr.split("-").map(Number);
 
   const extraShiftsThisMonth = shifts.filter((s) => {
@@ -64,7 +66,11 @@ export function ShiftsWidget({ shifts, shiftRules, showValue }: ShiftsWidgetProp
     .filter((s) => !s.isPaid)
     .reduce((sum, s) => sum + (s.value || 0), 0);
 
-  // Função para formatar o dia do plantão em formato legível (Ex: "Hoje", "Amanhã", ou "20 Mai")
+  const unpaidSummary = React.useMemo(() => summarizeUnpaidShifts(shifts, todayStr), [shifts, todayStr]);
+  const swapsSummary = React.useMemo(() => summarizeShiftSwaps(shiftSwaps), [shiftSwaps]);
+  const pendingSwapsCount = swapsSummary.owedToMeCount + swapsSummary.iOweCount;
+
+  // Função para formatar o dia do plantão em formato legível (Ex: "Hoje", "Amanhã", "Em 3d" ou "20 Mai")
   const formatShiftDate = (dateStr: string) => {
     try {
       const today = new Date();
@@ -78,6 +84,7 @@ export function ShiftsWidget({ shifts, shiftRules, showValue }: ShiftsWidgetProp
 
       if (diffDays === 0) return "Hoje";
       if (diffDays === 1) return "Amanhã";
+      if (diffDays > 1 && diffDays <= 6) return `Em ${diffDays}d`;
 
       const months = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
       return `${sDate.getDate()} ${months[sDate.getMonth()]}`;
@@ -211,9 +218,24 @@ export function ShiftsWidget({ shifts, shiftRules, showValue }: ShiftsWidgetProp
           Próximo Plantão
         </Text>
         {nextShift ? (
-          <View style={[styles.nextShiftRow, { backgroundColor: colors.muted + "20", borderColor: colors.border }]}>
-            <View style={styles.shiftDateBox}>
-              <Text style={[styles.shiftDateText, { color: colors.primary }]}>
+          <Pressable
+            onPress={() => router.push("/shifts")}
+            style={({ pressed }) => [
+              styles.nextShiftRow,
+              {
+                backgroundColor: colors.muted + "20",
+                borderColor: colors.border,
+                opacity: pressed ? 0.78 : 1,
+              },
+            ]}
+          >
+            <View
+              style={[
+                styles.shiftDateBox,
+                { backgroundColor: (nextShift.color || colors.primary) + "18" },
+              ]}
+            >
+              <Text style={[styles.shiftDateText, { color: nextShift.color || colors.primary }]}>
                 {formatShiftDate(nextShift.date)}
               </Text>
             </View>
@@ -221,8 +243,9 @@ export function ShiftsWidget({ shifts, shiftRules, showValue }: ShiftsWidgetProp
               <Text style={[styles.shiftName, { color: colors.foreground }]} numberOfLines={1}>
                 {nextShift.name}
               </Text>
-              <Text style={[styles.shiftTime, { color: colors.mutedForeground }]}>
+              <Text style={[styles.shiftTime, { color: colors.mutedForeground }]} numberOfLines={1}>
                 {nextShift.startTime} – {nextShift.endTime}
+                {nextShift.location ? ` · ${nextShift.location}` : ""}
               </Text>
             </View>
             {nextShift.type === "extra" && (
@@ -230,7 +253,7 @@ export function ShiftsWidget({ shifts, shiftRules, showValue }: ShiftsWidgetProp
                 <Text style={[styles.badgeText, { color: colors.income }]}>Extra</Text>
               </View>
             )}
-          </View>
+          </Pressable>
         ) : (
           <Text style={[styles.emptyText, { color: colors.mutedForeground }]}>
             Nenhum plantão agendado na escala.
@@ -259,6 +282,59 @@ export function ShiftsWidget({ shifts, shiftRules, showValue }: ShiftsWidgetProp
           </View>
         </View>
       </View>
+
+      {/* Alertas compactos: extras em atraso ou permutas em aberto */}
+      {(unpaidSummary.overdueCount > 0 || pendingSwapsCount > 0) && (
+        <Pressable
+          onPress={() => router.push("/shifts")}
+          style={({ pressed }) => ({
+            flexDirection: "row",
+            flexWrap: "wrap",
+            gap: 8,
+            paddingTop: 10,
+            borderTopWidth: 1,
+            borderTopColor: colors.border,
+            opacity: pressed ? 0.75 : 1,
+          })}
+        >
+          {unpaidSummary.overdueCount > 0 && (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 5,
+                paddingHorizontal: 10,
+                paddingVertical: 5,
+                borderRadius: 10,
+                backgroundColor: colors.destructive + "16",
+              }}
+            >
+              <Feather name="alert-circle" size={12} color={colors.destructive} />
+              <Text style={{ fontSize: 11, fontFamily: "Inter_700Bold", color: colors.destructive }}>
+                {unpaidSummary.overdueCount} {unpaidSummary.overdueCount === 1 ? "extra atrasado" : "extras atrasados"}
+              </Text>
+            </View>
+          )}
+          {pendingSwapsCount > 0 && (
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 5,
+                paddingHorizontal: 10,
+                paddingVertical: 5,
+                borderRadius: 10,
+                backgroundColor: colors.primary + "16",
+              }}
+            >
+              <Feather name="repeat" size={12} color={colors.primary} />
+              <Text style={{ fontSize: 11, fontFamily: "Inter_700Bold", color: colors.primary }}>
+                {pendingSwapsCount} {pendingSwapsCount === 1 ? "permuta aberta" : "permutas abertas"}
+              </Text>
+            </View>
+          )}
+        </Pressable>
+      )}
     </View>
   );
 }
