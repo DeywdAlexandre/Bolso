@@ -32,6 +32,7 @@ function toToolDeps(data: AppData, defaultAccountId?: string): ToolDeps {
     balances: data.balances,
     addTransfer: data.addTransfer,
     transfers: data.transfers,
+    cardImports: data.cardImports,
     defaultAccountId,
     transactions: data.transactions,
     categories: data.categories,
@@ -58,10 +59,16 @@ function toToolDeps(data: AppData, defaultAccountId?: string): ToolDeps {
     addVehicleExpense: data.addVehicleExpense,
     shifts: data.shifts,
     shiftRules: data.shiftRules,
+    shiftSwaps: data.shiftSwaps,
     addShift: data.addShift,
     updateShift: data.updateShift,
     addShiftRule: data.addShiftRule,
     generateShiftsFromRule: data.generateShiftsFromRule,
+    addShiftSwap: data.addShiftSwap,
+    settleShiftSwap: data.settleShiftSwap,
+    budgets: data.budgets,
+    upsertBudget: data.upsertBudget,
+    removeBudget: data.removeBudget,
   };
 }
 
@@ -313,6 +320,20 @@ async function runTool(
         return await handlers.toggle_shift_paid(args as any);
       case "get_morning_briefing":
         return await handlers.get_morning_briefing();
+      case "list_budgets":
+        return await handlers.listBudgets(args as Parameters<typeof handlers.listBudgets>[0]);
+      case "set_budget":
+        return await handlers.setBudget(args as Parameters<typeof handlers.setBudget>[0]);
+      case "remove_budget":
+        return await handlers.removeBudget(args as Parameters<typeof handlers.removeBudget>[0]);
+      case "get_cashflow_forecast":
+        return await handlers.getCashflowForecast(args as Parameters<typeof handlers.getCashflowForecast>[0]);
+      case "list_shift_swaps":
+        return await handlers.listShiftSwaps();
+      case "add_shift_swap":
+        return await handlers.addShiftSwap(args as Parameters<typeof handlers.addShiftSwap>[0]);
+      case "settle_shift_swap":
+        return await handlers.settleShiftSwap(args as Parameters<typeof handlers.settleShiftSwap>[0]);
       default:
         return { ok: false, error: `Ferramenta desconhecida: ${call.function.name}` };
     }

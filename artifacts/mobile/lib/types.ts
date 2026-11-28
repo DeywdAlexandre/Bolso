@@ -300,6 +300,7 @@ export type ShiftRule = {
   name: string;
   type: "ordinary" | "extra";
   value?: number; // Opcional (valor por plantão, se extra)
+  location?: string; // Local/hospital/pagador (ex: "Hospital Santa Casa")
   recurrenceType: ShiftRecurrenceType;
   workHours?: number; // Horas de trabalho para rotativo (ex: 12)
   offHours?: number;  // Horas de folga para rotativo (ex: 36)
@@ -320,6 +321,8 @@ export type Shift = {
   name: string;
   type: "ordinary" | "extra";
   value?: number; // Remuneração se for extra
+  location?: string; // Local/hospital/pagador (ex: "Cooperativa", "Prefeitura")
+  expectedPayDate?: string; // Data prevista de pagamento (YYYY-MM-DD)
   date: string; // Data do plantão (YYYY-MM-DD)
   startTime: string; // Ex: "07:00"
   endTime: string;   // Ex: "19:00"
@@ -335,9 +338,37 @@ export type ShiftTemplate = {
   name: string;
   type: "ordinary" | "extra";
   value?: number;
+  location?: string;
   startTime: string;
   endTime: string;
   color?: string;
+  createdAt: string;
+  updatedAt?: string; // ISO
+};
+
+/** Permuta / troca de plantão com um colega ("me deve" ou "eu devo"). */
+export type ShiftSwapDirection = "owed_to_me" | "i_owe";
+export type ShiftSwapStatus = "pending" | "settled";
+
+export type ShiftSwap = {
+  id: string;
+  colleagueName: string;
+  direction: ShiftSwapDirection;
+  shiftName: string;
+  originalDate: string; // YYYY-MM-DD
+  hours: number; // ex.: 12
+  status: ShiftSwapStatus;
+  settledDate?: string; // YYYY-MM-DD
+  notes?: string;
+  createdAt: string;
+  updatedAt?: string; // ISO
+};
+
+/** Teto mensal de gastos por categoria de despesa. */
+export type CategoryBudget = {
+  id: string;
+  categoryId: string;
+  monthlyLimit: number;
   createdAt: string;
   updatedAt?: string; // ISO
 };

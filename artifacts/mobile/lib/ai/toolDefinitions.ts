@@ -402,8 +402,106 @@ export const AI_TOOLS: ToolDefinition[] = [
     type: "function",
     function: {
       name: "get_morning_briefing",
-      description: "Retorna o briefing completo do dia atual: escalas/plantões de hoje, contas recorrentes vencendo ou atrasadas, parcelas de empréstimo e metas.",
+      description: "Retorna o briefing completo do dia atual: escalas/plantões de hoje, plantões não pagos/atrasados, permutas pendentes, alertas de orçamento (>=80%), projeção de saldo 30d, contas recorrentes vencendo ou atrasadas, empréstimos e metas.",
       parameters: { type: "object", properties: {} },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "list_budgets",
+      description: "Lista os orçamentos/tetos mensais por categoria com gasto atual, restante, percentual usado e status (ok, warning >=80%, exceeded >=100%).",
+      parameters: {
+        type: "object",
+        properties: {
+          month: { type: "number", description: "Mês (1-12). Padrão: mês atual." },
+          year: { type: "number", description: "Ano (ex.: 2026). Padrão: ano atual." },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "set_budget",
+      description: "Define ou atualiza o limite mensal de gastos para uma categoria de despesa.",
+      parameters: {
+        type: "object",
+        properties: {
+          category: { type: "string", description: "Nome da categoria de despesa (ex.: 'Alimentação', 'Lazer')." },
+          monthlyLimit: { type: "number", description: "Teto mensal em reais (ex.: 1000)." },
+        },
+        required: ["category", "monthlyLimit"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "remove_budget",
+      description: "Remove o teto mensal configurado para uma categoria.",
+      parameters: {
+        type: "object",
+        properties: {
+          category: { type: "string", description: "Nome da categoria." },
+        },
+        required: ["category"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "get_cashflow_forecast",
+      description: "Projeta o saldo futuro para 30, 60 e 90 dias cruzando faturas futuras do cartão, despesas/receitas fixas, plantões extras a receber e parcelas de empréstimos.",
+      parameters: {
+        type: "object",
+        properties: {
+          days: { type: "number", enum: [30, 60, 90], description: "Janela de detalhamento de eventos (30, 60 ou 90 dias). Padrão: 30." },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "list_shift_swaps",
+      description: "Lista permutas/trocas de plantões pendentes (quem deve para quem, total de horas) e plantões extras já realizados mas ainda não pagos (incluindo atrasados).",
+      parameters: { type: "object", properties: {} },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "add_shift_swap",
+      description: "Registra uma troca/permuta de plantão com um colega (ex.: 'passei meu plantão do dia 12/12 para o Dr. Fulano, ele me deve 12h').",
+      parameters: {
+        type: "object",
+        properties: {
+          colleagueName: { type: "string", description: "Nome do colega." },
+          direction: { type: "string", enum: ["owed_to_me", "i_owe"], description: "'owed_to_me' se o colega deve plantão para o usuário; 'i_owe' se o usuário deve ao colega." },
+          shiftName: { type: "string", description: "Nome do plantão/local (ex.: 'UTI Noturno')." },
+          originalDate: { type: "string", description: "Data do plantão trocado (YYYY-MM-DD)." },
+          hours: { type: "number", description: "Carga horária do plantão (padrão: 12)." },
+          notes: { type: "string", description: "Observação opcional." },
+        },
+        required: ["colleagueName", "direction"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "settle_shift_swap",
+      description: "Marca uma permuta de plantão pendente com um colega como quitada/devolvida.",
+      parameters: {
+        type: "object",
+        properties: {
+          colleagueName: { type: "string", description: "Nome (ou parte do nome) do colega." },
+          originalDate: { type: "string", description: "Data opcional (YYYY-MM-DD) para desambiguar." },
+        },
+        required: ["colleagueName"],
+      },
     },
   },
 ];

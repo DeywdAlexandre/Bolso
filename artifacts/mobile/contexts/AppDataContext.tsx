@@ -24,6 +24,7 @@ import type {
   Transfer,
   CardImport,
   Category,
+  CategoryBudget,
   Fueling,
   OilChange,
   Recurring,
@@ -38,6 +39,7 @@ import type {
   GoalDeposit,
   Shift,
   ShiftRule,
+  ShiftSwap,
   ShiftTemplate,
 } from "@/lib/types";
 
@@ -48,6 +50,7 @@ import { useVehiclesState } from "@/hooks/state/useVehiclesState";
 import { useLoansState } from "@/hooks/state/useLoansState";
 import { useGoalsState } from "@/hooks/state/useGoalsState";
 import { useShiftsState } from "@/hooks/state/useShiftsState";
+import { useBudgetsState } from "@/hooks/state/useBudgetsState";
 
 type AppDataContextValue = {
   ready: boolean;
@@ -71,6 +74,8 @@ type AppDataContextValue = {
   shifts: Shift[];
   shiftRules: ShiftRule[];
   shiftTemplates: ShiftTemplate[];
+  shiftSwaps: ShiftSwap[];
+  budgets: CategoryBudget[];
   accounts: Account[];
   transfers: Transfer[];
   addTransfer: (input: Omit<Transfer, "id" | "createdAt">) => Promise<Transfer>;
@@ -147,6 +152,15 @@ type AppDataContextValue = {
   updateShiftTemplate: (id: string, patch: Partial<ShiftTemplate>) => Promise<void>;
   removeShiftTemplate: (id: string) => Promise<void>;
 
+  // SHIFT SWAPS FUNCTIONS
+  addShiftSwap: (input: Omit<ShiftSwap, "id" | "status" | "createdAt" | "updatedAt">) => Promise<ShiftSwap>;
+  settleShiftSwap: (id: string, settledDate?: string) => Promise<void>;
+  removeShiftSwap: (id: string) => Promise<void>;
+
+  // BUDGETS FUNCTIONS
+  upsertBudget: (categoryId: string, monthlyLimit: number) => Promise<CategoryBudget>;
+  removeBudget: (categoryIdOrId: string) => Promise<void>;
+
   resetAll: () => Promise<void>;
   exportData: () => Promise<string>;
   importData: (json: string) => Promise<void>;
@@ -170,6 +184,8 @@ type BackupPayload = {
   shifts?: Shift[];
   shiftRules?: ShiftRule[];
   shiftTemplates?: ShiftTemplate[];
+  shiftSwaps?: ShiftSwap[];
+  budgets?: CategoryBudget[];
   accounts?: Account[];
   transfers?: Transfer[];
   cardImports?: CardImport[];
@@ -202,10 +218,10 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
 
   const undoCardImport = useCallback(
     async (id: string) => {
-      for (const t of txState.transactions) if (t.importId === id) await txState.removeTransaction(t.id);
+      await txState.removeTransactionsByImportId(id);
       await accountsState.removeCardImport(id);
     },
-    [txState.transactions, txState.removeTransaction, accountsState.removeCardImport],
+    [txState.removeTransactionsByImportId, accountsState.removeCardImport],
   );
 
   const vehState = useVehiclesState({
@@ -219,6 +235,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     addTransaction,
   });
   const shiftState = useShiftsState();
+  const budgetsState = useBudgetsState();
 
   // Carregamento do Nome do Usuário
   useEffect(() => {
@@ -241,6 +258,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     loanState.ready && 
     goalState.ready && 
     shiftState.ready && 
+    budgetsState.ready &&
     accountsState.ready && 
     userNameReady;
 
@@ -318,10 +336,11 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       loanState.clearState(),
       goalState.clearState(),
       shiftState.clearState(),
+      budgetsState.clearState(),
       saveJson(STORAGE_KEYS.userName, ""),
     ]);
     setUserNameState("");
-  }, [accountsState.clearState, txState.clearState, vehState.clearState, loanState.clearState, goalState.clearState, shiftState.clearState]);
+  }, [accountsState.clearState, txState.clearState, vehState.clearState, loanState.clearState, goalState.clearState, shiftState.clearState, budgetsState.clearState]);
 
   const exportData = useCallback(async () => {
     const payload = {
@@ -346,6 +365,8 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
         shifts: shiftState.shifts,
         shiftRules: shiftState.shiftRules,
         shiftTemplates: shiftState.shiftTemplates,
+        shiftSwaps: shiftState.shiftSwaps,
+        budgets: budgetsState.budgets,
         accounts: accountsState.accounts,
         transfers: accountsState.transfers,
         cardImports: accountsState.cardImports,
@@ -357,7 +378,8 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     vehState.vehicles, vehState.fuelings, vehState.oilChanges, vehState.vehicleExpenses, vehState.vehicleReminders,
     loanState.loanContacts, loanState.loans, loanState.loanPayments,
     goalState.goals, goalState.goalDeposits, userName,
-    shiftState.shifts, shiftState.shiftRules, shiftState.shiftTemplates, accountsState.accounts, accountsState.transfers, accountsState.cardImports
+    shiftState.shifts, shiftState.shiftRules, shiftState.shiftTemplates, shiftState.shiftSwaps,
+    budgetsState.budgets, accountsState.accounts, accountsState.transfers, accountsState.cardImports
   ]);
 
   // Cópia local automática semanal (as 3 mais recentes ficam em AsyncStorage).
@@ -403,7 +425,9 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
           shifts: p.shifts,
           shiftRules: p.shiftRules,
           shiftTemplates: p.shiftTemplates,
+          shiftSwaps: p.shiftSwaps,
         }),
+        budgetsState.importState({ budgets: p.budgets }),
         accountsState.importState({ accounts: p.accounts, transfers: p.transfers, cardImports: p.cardImports }),
         saveJson(STORAGE_KEYS.userName, p.userName || ""),
       ]);
@@ -412,7 +436,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       console.error("Erro ao importar backup:", err);
       throw err;
     }
-  }, [exportData, accountsState.importState, txState.importState, vehState.importState, loanState.importState, goalState.importState, shiftState.importState]);
+  }, [exportData, accountsState.importState, txState.importState, vehState.importState, loanState.importState, goalState.importState, shiftState.importState, budgetsState.importState]);
 
   const balances = useMemo(
     () => computeBalances(accountsState.accounts, txState.transactions, accountsState.transfers),
@@ -507,6 +531,7 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       shifts: shiftState.shifts,
       shiftRules: shiftState.shiftRules,
       shiftTemplates: shiftState.shiftTemplates,
+      shiftSwaps: shiftState.shiftSwaps,
       addShiftRule: shiftState.addShiftRule,
       updateShiftRule: shiftState.updateShiftRule,
       removeShiftRule: shiftState.removeShiftRule,
@@ -518,6 +543,13 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
       addShiftTemplate: shiftState.addShiftTemplate,
       updateShiftTemplate: shiftState.updateShiftTemplate,
       removeShiftTemplate: shiftState.removeShiftTemplate,
+      addShiftSwap: shiftState.addShiftSwap,
+      settleShiftSwap: shiftState.settleShiftSwap,
+      removeShiftSwap: shiftState.removeShiftSwap,
+      // Orçamentos
+      budgets: budgetsState.budgets,
+      upsertBudget: budgetsState.upsertBudget,
+      removeBudget: budgetsState.removeBudget,
       // Backup & Reset
       resetAll,
       exportData,
@@ -525,8 +557,8 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     }),
     [
       ready, userName, setUserName, notificationSettings, setNotificationSettings,
-      txState, vehState, loanState, goalState, shiftState, accountsState,
-      addTransaction, balances, correctAccountBalance,
+      txState, vehState, loanState, goalState, shiftState, budgetsState, accountsState,
+      addTransaction, undoCardImport, balances, correctAccountBalance,
       resetAll, exportData, importData
     ]
   );

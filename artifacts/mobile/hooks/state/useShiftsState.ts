@@ -1,14 +1,15 @@
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { genId, toIsoDay } from "@/lib/format";
 import { generateRuleShifts, horizonDay, planRuleExtension, shiftsAfterRuleRemoval } from "@/lib/shifts";
 import { saveJson, STORAGE_KEYS, loadJson } from "@/lib/storage";
-import type { Shift, ShiftRule, ShiftTemplate } from "@/lib/types";
+import type { Shift, ShiftRule, ShiftSwap, ShiftTemplate } from "@/lib/types";
 
 export function useShiftsState() {
   const [ready, setReady] = useState(false);
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [shiftRules, setShiftRules] = useState<ShiftRule[]>([]);
   const [shiftTemplates, setShiftTemplates] = useState<ShiftTemplate[]>([]);
+  const [shiftSwaps, setShiftSwaps] = useState<ShiftSwap[]>([]);
   // Sempre a lista de escalas mais recente: quem cria uma escala e gera os plantões na sequência
   // (antes, com o estado do render, a escala recém-criada "não existia" e nada era gerado).
   const rulesRef = useRef<ShiftRule[]>([]);
@@ -22,16 +23,18 @@ export function useShiftsState() {
   // Carregamento inicial do armazenamento local
   useEffect(() => {
     (async () => {
-      const [shs, shRules, shTemps] = await Promise.all([
+      const [shs, shRules, shTemps, shSwaps] = await Promise.all([
         loadJson<Shift[]>(STORAGE_KEYS.shifts, []),
         loadJson<ShiftRule[]>(STORAGE_KEYS.shiftRules, []),
         loadJson<ShiftTemplate[]>(STORAGE_KEYS.shiftTemplates, []),
+        loadJson<ShiftSwap[]>(STORAGE_KEYS.shiftSwaps, []),
       ]);
 
       setShifts(shs);
       rulesRef.current = shRules;
       setShiftRules(shRules);
       setShiftTemplates(shTemps || []);
+      setShiftSwaps(shSwaps || []);
 
       // Mantém as escalas recorrentes geradas à frente (e conserta as que nunca geraram nada).
       const today = toIsoDay(new Date());
@@ -174,16 +177,65 @@ export function useShiftsState() {
     });
   }, []);
 
+  // --- PERMUTAS / TROCAS DE PLANTÃO ---
+  const addShiftSwap = useCallback(
+    async (input: Omit<ShiftSwap, "id" | "status" | "createdAt" | "updatedAt">) => {
+      const now = new Date().toISOString();
+      const swap: ShiftSwap = {
+        ...input,
+        id: "shsw_" + genId(),
+        status: "pending",
+        createdAt: now,
+        updatedAt: now,
+      };
+      setShiftSwaps((prev) => {
+        const next = [swap, ...prev];
+        void saveJson(STORAGE_KEYS.shiftSwaps, next);
+        return next;
+      });
+      return swap;
+    },
+    [],
+  );
+
+  const settleShiftSwap = useCallback(async (id: string, settledDate = toIsoDay(new Date())) => {
+    const now = new Date().toISOString();
+    setShiftSwaps((prev) => {
+      const next = prev.map((sw) =>
+        sw.id === id
+          ? {
+              ...sw,
+              status: sw.status === "settled" ? ("pending" as const) : ("settled" as const),
+              settledDate: sw.status === "settled" ? undefined : settledDate,
+              updatedAt: now,
+            }
+          : sw,
+      );
+      void saveJson(STORAGE_KEYS.shiftSwaps, next);
+      return next;
+    });
+  }, []);
+
+  const removeShiftSwap = useCallback(async (id: string) => {
+    setShiftSwaps((prev) => {
+      const next = prev.filter((sw) => sw.id !== id);
+      void saveJson(STORAGE_KEYS.shiftSwaps, next);
+      return next;
+    });
+  }, []);
+
   // Métodos de limpeza e importação de estado
   const clearState = useCallback(async () => {
     setShifts([]);
     rulesRef.current = [];
     setShiftRules([]);
     setShiftTemplates([]);
+    setShiftSwaps([]);
     await Promise.all([
       saveJson(STORAGE_KEYS.shifts, []),
       saveJson(STORAGE_KEYS.shiftRules, []),
       saveJson(STORAGE_KEYS.shiftTemplates, []),
+      saveJson(STORAGE_KEYS.shiftSwaps, []),
     ]);
   }, []);
 
@@ -191,6 +243,7 @@ export function useShiftsState() {
     shifts?: Shift[];
     shiftRules?: ShiftRule[];
     shiftTemplates?: ShiftTemplate[];
+    shiftSwaps?: ShiftSwap[];
   }) => {
     if (data.shifts) {
       setShifts(data.shifts);
@@ -205,13 +258,18 @@ export function useShiftsState() {
       setShiftTemplates(data.shiftTemplates);
       await saveJson(STORAGE_KEYS.shiftTemplates, data.shiftTemplates);
     }
+    if (data.shiftSwaps) {
+      setShiftSwaps(data.shiftSwaps);
+      await saveJson(STORAGE_KEYS.shiftSwaps, data.shiftSwaps);
+    }
   }, []);
 
-  return {
+  return useMemo(() => ({
     ready,
     shifts,
     shiftRules,
     shiftTemplates,
+    shiftSwaps,
     addShiftRule,
     updateShiftRule,
     removeShiftRule,
@@ -223,7 +281,32 @@ export function useShiftsState() {
     addShiftTemplate,
     updateShiftTemplate,
     removeShiftTemplate,
+    addShiftSwap,
+    settleShiftSwap,
+    removeShiftSwap,
     clearState,
     importState,
-  };
+  }), [
+    ready,
+    shifts,
+    shiftRules,
+    shiftTemplates,
+    shiftSwaps,
+    addShiftRule,
+    updateShiftRule,
+    removeShiftRule,
+    addShiftRaw,
+    addShift,
+    updateShift,
+    removeShift,
+    generateShiftsFromRule,
+    addShiftTemplate,
+    updateShiftTemplate,
+    removeShiftTemplate,
+    addShiftSwap,
+    settleShiftSwap,
+    removeShiftSwap,
+    clearState,
+    importState,
+  ]);
 }

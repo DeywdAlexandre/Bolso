@@ -105,6 +105,7 @@ function buildShift(rule: ShiftRule, date: string, startTime: string, endTime: s
     name: rule.name,
     type: rule.type,
     value: rule.value,
+    location: rule.location,
     date,
     startTime,
     endTime,

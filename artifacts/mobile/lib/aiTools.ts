@@ -1,7 +1,9 @@
 import type { BalanceSummary } from "./accounts";
 import type {
   Account,
+  CardImport,
   Category,
+  CategoryBudget,
   Fueling,
   Goal,
   GoalDeposit,
@@ -12,6 +14,7 @@ import type {
   Recurring,
   Shift,
   ShiftRule,
+  ShiftSwap,
   Transaction,
   Transfer,
   Vehicle,
@@ -22,6 +25,8 @@ import { buildLoanHandlers } from "./ai/handlers/loan";
 import { buildVehicleHandlers } from "./ai/handlers/vehicle";
 import { buildGoalHandlers } from "./ai/handlers/goal";
 import { buildShiftHandlers } from "./ai/handlers/shift";
+import { buildShiftSwapHandlers } from "./ai/handlers/shiftSwap";
+import { buildBudgetAndForecastHandlers } from "./ai/handlers/budget";
 import { buildBriefingHandlers } from "./ai/handlers/briefing";
 import { buildCardHandlers } from "./ai/handlers/card";
 
@@ -34,6 +39,7 @@ export type ToolDeps = {
   balances: BalanceSummary;
   addTransfer: (t: Omit<Transfer, "id" | "createdAt">) => Promise<Transfer>;
   transfers: Transfer[];
+  cardImports?: CardImport[];
   defaultAccountId?: string;
   transactions: Transaction[];
   categories: Category[];
@@ -61,10 +67,16 @@ export type ToolDeps = {
   addVehicleExpense: (e: Omit<VehicleExpense, "id" | "createdAt">) => Promise<VehicleExpense>;
   shifts: Shift[];
   shiftRules: ShiftRule[];
+  shiftSwaps?: ShiftSwap[];
   addShift: (s: Omit<Shift, "id" | "createdAt">) => Promise<Shift>;
   updateShift: (id: string, patch: Partial<Shift>) => Promise<void>;
   addShiftRule: (r: Omit<ShiftRule, "id" | "createdAt">) => Promise<ShiftRule>;
   generateShiftsFromRule: (ruleId: string, limitMonths?: number) => Promise<number>;
+  addShiftSwap?: (s: Omit<ShiftSwap, "id" | "status" | "createdAt" | "updatedAt">) => Promise<ShiftSwap>;
+  settleShiftSwap?: (id: string, settledDate?: string) => Promise<void>;
+  budgets?: CategoryBudget[];
+  upsertBudget?: (categoryId: string, monthlyLimit: number) => Promise<CategoryBudget>;
+  removeBudget?: (categoryIdOrId: string) => Promise<void>;
 };
 
 export function buildToolHandlers(deps: ToolDeps) {
@@ -127,11 +139,59 @@ export function buildToolHandlers(deps: ToolDeps) {
     removeTransaction: deps.removeTransaction,
   });
 
+  const shiftSwapHandlers = buildShiftSwapHandlers({
+    shifts: deps.shifts,
+    shiftSwaps: deps.shiftSwaps ?? [],
+    addShiftSwap:
+      deps.addShiftSwap ??
+      (async () => {
+        throw new Error("addShiftSwap não configurado");
+      }),
+    settleShiftSwap:
+      deps.settleShiftSwap ??
+      (async () => {
+        throw new Error("settleShiftSwap não configurado");
+      }),
+  });
+
+  const budgetAndForecastHandlers = buildBudgetAndForecastHandlers({
+    budgets: deps.budgets ?? [],
+    upsertBudget:
+      deps.upsertBudget ??
+      (async () => {
+        throw new Error("upsertBudget não configurado");
+      }),
+    removeBudget:
+      deps.removeBudget ??
+      (async () => {
+        throw new Error("removeBudget não configurado");
+      }),
+    transactions: deps.transactions,
+    categories: deps.categories,
+    accounts: deps.accounts,
+    transfers: deps.transfers,
+    cardImports: deps.cardImports,
+    currentBalance: deps.balances.total,
+    recurring: deps.recurring,
+    shifts: deps.shifts,
+    loans: deps.loans,
+    loanPayments: deps.loanPayments,
+  });
+
   const briefingHandlers = buildBriefingHandlers({
     shifts: deps.shifts,
+    shiftSwaps: deps.shiftSwaps,
     recurring: deps.recurring,
     loans: deps.loans,
+    loanPayments: deps.loanPayments,
     goals: deps.goals,
+    budgets: deps.budgets,
+    transactions: deps.transactions,
+    categories: deps.categories,
+    accounts: deps.accounts,
+    transfers: deps.transfers,
+    cardImports: deps.cardImports,
+    currentBalance: deps.balances.total,
   });
 
   return {
@@ -141,6 +201,8 @@ export function buildToolHandlers(deps: ToolDeps) {
     ...vehicleHandlers,
     ...goalHandlers,
     ...shiftHandlers,
+    ...shiftSwapHandlers,
+    ...budgetAndForecastHandlers,
     ...briefingHandlers,
   };
 }

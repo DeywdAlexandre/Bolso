@@ -82,6 +82,8 @@ function RootLayoutNav() {
       />
       <Stack.Screen name="settings" options={{ title: "Configurações" }} />
       <Stack.Screen name="analysis" options={{ title: "Para onde vai o dinheiro" }} />
+      <Stack.Screen name="forecast" options={{ title: "Saldo Futuro Projetado" }} />
+      <Stack.Screen name="budgets" options={{ title: "Orçamentos Mensais" }} />
       <Stack.Screen name="notifications" options={{ title: "Notificações" }} />
       <Stack.Screen name="categories" options={{ title: "Categorias" }} />
       <Stack.Screen name="accounts/index" options={{ title: "Contas e carteira" }} />

@@ -28,6 +28,8 @@ const backupSchema = z.object({
       shifts: records,
       shiftRules: records,
       shiftTemplates: records,
+      shiftSwaps: records,
+      budgets: records,
       accounts: records,
       transfers: records,
       cardImports: records,

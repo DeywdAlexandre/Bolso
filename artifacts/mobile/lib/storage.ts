@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { showToast } from "./toast";
 
 export const STORAGE_KEYS = {
   transactions: "@prisma/transactions/v1",
@@ -21,6 +22,8 @@ export const STORAGE_KEYS = {
   shifts: "@prisma/shifts/v1",
   shiftRules: "@prisma/shiftrules/v1",
   shiftTemplates: "@prisma/shifttemplates/v1",
+  shiftSwaps: "@prisma/shift_swaps/v1",
+  budgets: "@prisma/budgets/v1",
   snapshots: "@prisma/snapshots/v1",
   accounts: "@prisma/accounts/v1",
   transfers: "@prisma/transfers/v1",
@@ -38,11 +41,18 @@ export async function loadJson<T>(key: string, fallback: T): Promise<T> {
   }
 }
 
+let lastStorageErrorAt = 0;
+
 export async function saveJson<T>(key: string, value: T): Promise<void> {
   try {
     await AsyncStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // ignore
+  } catch (err) {
+    console.error(`[storage] Falha ao salvar ${key}:`, err);
+    const now = Date.now();
+    if (now - lastStorageErrorAt > 5000) {
+      lastStorageErrorAt = now;
+      showToast("Erro ao salvar dados no aparelho. Verifique o espaço livre.", "info");
+    }
   }
 }
 
