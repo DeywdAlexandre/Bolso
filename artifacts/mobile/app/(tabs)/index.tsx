@@ -12,6 +12,7 @@ import { useSettings } from "@/contexts/SettingsContext";
 import { useAppData } from "@/contexts/AppDataContext";
 
 import { HomeHeader, useHomeHeaderHeights } from "@/components/home/HomeHeader";
+import { ModulesStrip } from "@/components/home/ModulesStrip";
 import { FinanceWidget } from "@/components/home/FinanceWidget";
 import { AccountsWidget } from "@/components/home/AccountsWidget";
 import { GoalsWidget } from "@/components/home/GoalsWidget";
@@ -19,13 +20,13 @@ import { VehiclesWidget } from "@/components/home/VehiclesWidget";
 import { LoansWidget } from "@/components/home/LoansWidget";
 import { ShiftsWidget } from "@/components/home/ShiftsWidget";
 import { getRecentTransactions, toIsoDay } from "@/lib/format";
+import { isWidgetVisible } from "@/lib/modules";
 
 export default function HomeScreen() {
   const colors = useColors();
   const { settings } = useSettings();
   const {
     ready,
-    userName,
     transactions,
     categories,
     vehicles,
@@ -45,6 +46,21 @@ export default function HomeScreen() {
   const [showValue, setShowValue] = useState(true);
   const scrollY = useRef(new Animated.Value(0)).current;
 
+  // 1. Visibilidade dos widgets da Home (todos visíveis por padrão; nunca esconde módulos do app)
+  const hidden = settings.hiddenWidgets;
+  const showFinance = isWidgetVisible("finance", hidden);
+  const showVehicles = isWidgetVisible("vehicles", hidden);
+  const showGoals = isWidgetVisible("goals", hidden);
+  const showLoans = isWidgetVisible("loans", hidden);
+  const showShifts = isWidgetVisible("shifts", hidden);
+  const headerHeights = useHomeHeaderHeights(showFinance);
+
+  const todayStr = toIsoDay(new Date()); // YYYY-MM-DD
+  const recentTransactions = useMemo(
+    () => getRecentTransactions(transactions, 2, todayStr),
+    [transactions, todayStr]
+  );
+
   if (!ready) {
     return (
       <View style={[styles.loadingContainer, { backgroundColor: colors.background }]}>
@@ -53,22 +69,10 @@ export default function HomeScreen() {
     );
   }
 
-  // 1. Abas ativas nas configurações
-  const activeTabs = settings.activeTabs || ["index", "finance", "vehicles", "shifts"];
-  const headerHeights = useHomeHeaderHeights(activeTabs.includes("finance"));
-
   // 2. Cálculos consolidados para o Cabeçalho e Widgets
-  // Saldo geral: soma das contas (+ "Sem conta"); sem contas cadastradas, o acumulado de sempre
   const globalBalance = balances.total;
-
-  // Total acumulado nas metas
   const goalsTotal = goals.reduce((acc, g) => acc + (g.currentAmount || 0), 0);
 
-  // Patrimônio consolidado
-  const patrimony = globalBalance + goalsTotal;
-
-  // Transações do mês atual
-  const todayStr = toIsoDay(new Date()); // YYYY-MM-DD
   const [currYear, currMonth] = todayStr.split("-").map(Number);
 
   const monthTransactions = transactions.filter((tx) => {
@@ -85,19 +89,7 @@ export default function HomeScreen() {
     0
   );
 
-  // Transações recentes (mini-extrato): apenas gastos e entradas já ocorridos até hoje
-  const recentTransactions = useMemo(
-    () => getRecentTransactions(transactions, 2, todayStr),
-    [transactions, todayStr]
-  );
-
-  // Verificar se há algum widget ativo na tela
-  const hasAnyWidget =
-    activeTabs.includes("finance") ||
-    activeTabs.includes("vehicles") ||
-    activeTabs.includes("goals") ||
-    activeTabs.includes("loans") ||
-    activeTabs.includes("shifts");
+  const hasAnyWidget = showFinance || showVehicles || showGoals || showLoans || showShifts;
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background }]}>
@@ -106,7 +98,7 @@ export default function HomeScreen() {
         showValue={showValue}
         onToggleShowValue={() => setShowValue(!showValue)}
         scrollY={scrollY}
-        balance={activeTabs.includes("finance") ? globalBalance : undefined}
+        balance={showFinance ? globalBalance : undefined}
         balanceLabel={balances.hasAccounts ? "Dinheiro em contas" : "Saldo geral"}
         canTransfer={balances.accounts.length >= 2}
       />
@@ -120,8 +112,11 @@ export default function HomeScreen() {
         scrollEventThrottle={16}
       >
         <View style={styles.widgetsContainer}>
+          {/* Faixa rápida com todos os módulos */}
+          <ModulesStrip />
+
           {/* Widget Finanças */}
-          {activeTabs.includes("finance") && (
+          {showFinance && (
             <FinanceWidget
               globalBalance={globalBalance}
               incomeMonth={incomeMonth}
@@ -133,19 +128,19 @@ export default function HomeScreen() {
           )}
 
           {/* Widget Contas e carteira */}
-          {activeTabs.includes("finance") && <AccountsWidget balances={balances} showValue={showValue} />}
+          {showFinance && <AccountsWidget balances={balances} showValue={showValue} />}
 
-          {/* Widget Metas */}
-          {activeTabs.includes("goals") && (
-            <GoalsWidget
-              goals={goals}
-              goalsTotal={goalsTotal}
+          {/* Widget Plantões */}
+          {showShifts && (
+            <ShiftsWidget
+              shifts={shifts}
+              shiftRules={shiftRules}
               showValue={showValue}
             />
           )}
 
           {/* Widget Veículos */}
-          {activeTabs.includes("vehicles") && (
+          {showVehicles && (
             <VehiclesWidget
               vehicles={vehicles}
               fuelings={fuelings}
@@ -155,8 +150,17 @@ export default function HomeScreen() {
             />
           )}
 
+          {/* Widget Metas */}
+          {showGoals && (
+            <GoalsWidget
+              goals={goals}
+              goalsTotal={goalsTotal}
+              showValue={showValue}
+            />
+          )}
+
           {/* Widget Empréstimos */}
-          {activeTabs.includes("loans") && (
+          {showLoans && (
             <LoansWidget
               loans={loans}
               loanPayments={loanPayments}
@@ -165,23 +169,14 @@ export default function HomeScreen() {
             />
           )}
 
-          {/* Widget Plantões */}
-          {activeTabs.includes("shifts") && (
-            <ShiftsWidget
-              shifts={shifts}
-              shiftRules={shiftRules}
-              showValue={showValue}
-            />
-          )}
-
-          {/* Estado Vazio (caso todos os widgets extras estejam desativados) */}
+          {/* Estado Vazio (caso todos os widgets estejam ocultos manualmente) */}
           {!hasAnyWidget && (
             <View style={[styles.emptyWidget, { backgroundColor: colors.card, borderColor: colors.border }]}>
               <Text style={[styles.emptyWidgetTitle, { color: colors.foreground }]}>
                 Nenhum widget ativo
               </Text>
               <Text style={[styles.emptyWidgetDesc, { color: colors.mutedForeground }]}>
-                Vá em Configurações &gt; Menu Inferior e selecione as abas que deseja exibir no menu e no painel inicial.
+                Vá em Ajustes &gt; Menu e Tela Inicial para reativar os resumos que deseja ver aqui.
               </Text>
             </View>
           )}

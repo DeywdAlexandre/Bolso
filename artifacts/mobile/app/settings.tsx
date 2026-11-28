@@ -120,8 +120,8 @@ export default function SettingsScreen() {
           <SettingsGroup>
             <SettingsRow
               icon="layout"
-              title="Menu Inferior"
-              subtitle="Escolher quais abas exibir na barra inferior"
+              title="Menu e Tela Inicial"
+              subtitle="Favoritos da barra inferior e widgets do Início"
               onPress={() => router.push("/settings/customize-tabs" as any)}
             />
             <SettingsRow

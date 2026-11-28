@@ -22,7 +22,7 @@ const DEFAULT_SETTINGS: Settings = {
   currency: "BRL",
   themeMode: "system",
   biometricsEnabled: false,
-  activeTabs: ["index", "finance", "vehicles", "shifts"],
+  activeTabs: ["index", "finance", "vehicles"],
 };
 
 const SettingsContext = createContext<SettingsContextValue | null>(null);

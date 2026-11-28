@@ -142,6 +142,7 @@ export type GoalDeposit = {
 export type ThemeMode = "system" | "light" | "dark";
 
 export type TabName = "index" | "finance" | "vehicles" | "goals" | "loans" | "shifts";
+export type ModuleTabName = Exclude<TabName, "index">;
 
 export type Settings = {
   model: string;
@@ -153,7 +154,10 @@ export type Settings = {
   /** Últimos valores escolhidos no formulário de lançamento (vêm pré-selecionados). */
   lastAccountId?: string;
   lastPaymentMethod?: PaymentMethod;
+  /** Abas fixadas na barra inferior (Início + 2 favoritos; o restante fica no botão Mais). */
   activeTabs?: TabName[];
+  /** Módulos ocultos apenas nos widgets da tela Início (continuam acessíveis no menu Mais). */
+  hiddenWidgets?: ModuleTabName[];
 };
 
 export type ChatRole = "user" | "assistant" | "system" | "tool";

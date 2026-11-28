@@ -1,6 +1,6 @@
 import { Tabs } from "expo-router";
 import { Ionicons, Feather } from "@expo/vector-icons";
-import React from "react";
+import React, { useState } from "react";
 import {
   Platform,
   Pressable,
@@ -11,9 +11,11 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import * as Haptics from "expo-haptics";
 
+import { MoreMenuSheet } from "@/components/MoreMenuSheet";
 import { useChat } from "@/contexts/ChatContext";
 import { useColors } from "@/hooks/useColors";
 import { useSettings } from "@/contexts/SettingsContext";
+import { resolvePinnedTabs } from "@/lib/modules";
 import type { TabName } from "@/lib/types";
 
 type IoniconsName = React.ComponentProps<typeof Ionicons>["name"];
@@ -24,7 +26,7 @@ const META: Record<
 > = {
   index: { title: "Início", icon: "home-outline", iconActive: "home" },
   finance: { title: "Finanças", icon: "wallet-outline", iconActive: "wallet" },
-  loans: { title: "Empréstimos", icon: "briefcase-outline", iconActive: "briefcase" },
+  loans: { title: "Emprést.", icon: "briefcase-outline", iconActive: "briefcase" },
   goals: { title: "Metas", icon: "flag-outline", iconActive: "flag" },
   vehicles: {
     title: "Veículos",
@@ -74,41 +76,41 @@ function PrismaTabBar({ state, navigation }: TabBarProps) {
   const insets = useSafeAreaInsets();
   const { open, unread } = useChat();
   const { settings } = useSettings();
+  const [moreOpen, setMoreOpen] = useState(false);
+
   const isWeb = Platform.OS === "web";
   const bottomInset = isWeb ? 12 : Math.max(insets.bottom, 10);
 
-  const activeTabs = settings.activeTabs || ["index", "finance", "vehicles", "shifts"];
-  // Limita a exibição a no máximo 4 abas para manter a simetria com o botão da IA central
-  const visibleTabs = activeTabs.slice(0, 4);
-  const mid = Math.ceil(visibleTabs.length / 2);
-  const leftTabs = visibleTabs.slice(0, mid);
-  const rightTabs = visibleTabs.slice(mid);
+  const [fav1, fav2] = resolvePinnedTabs(settings.activeTabs);
+  const pinnedNames: TabName[] = ["index", fav1, fav2];
+  const currentRouteName = state.routes[state.index]?.name;
+  const isMoreActive = !!currentRouteName && !pinnedNames.includes(currentRouteName as TabName);
+
+  const navigateToTab = (name: TabName) => {
+    const route = state.routes.find((r) => r.name === name);
+    if (!route) return;
+    const focused = currentRouteName === name;
+    const event = navigation.emit({
+      type: "tabPress",
+      target: route.key,
+      canPreventDefault: true,
+    });
+    if (!focused && !event.defaultPrevented) {
+      if (Platform.OS !== "web") Haptics.selectionAsync().catch(() => {});
+      navigation.navigate(route.name as never);
+    }
+  };
 
   const renderTab = (name: TabName) => {
-    const route = state.routes.find((r) => r.name === name);
-    if (!route) return null;
-    const focused =
-      state.routes[state.index]?.name === name ? true : false;
+    const focused = currentRouteName === name;
     const meta = META[name];
-
-    const handlePress = () => {
-      const event = navigation.emit({
-        type: "tabPress",
-        target: route.key,
-        canPreventDefault: true,
-      });
-      if (!focused && !event.defaultPrevented) {
-        if (Platform.OS !== "web") Haptics.selectionAsync().catch(() => {});
-        navigation.navigate(route.name as never);
-      }
-    };
 
     return (
       <Pressable
         key={name}
         accessibilityRole="button"
         accessibilityState={{ selected: focused }}
-        onPress={handlePress}
+        onPress={() => navigateToTab(name)}
         style={styles.tab}
       >
         <View
@@ -144,59 +146,106 @@ function PrismaTabBar({ state, navigation }: TabBarProps) {
     open();
   };
 
-  return (
-    <View
-      style={[
-        styles.bar,
-        {
-          backgroundColor: colors.card,
-          borderTopColor: colors.border,
-          paddingBottom: bottomInset,
-          height: 64 + bottomInset,
-        },
-      ]}
-    >
-      {leftTabs.map(renderTab)}
+  const handleMorePress = () => {
+    if (Platform.OS !== "web") Haptics.selectionAsync().catch(() => {});
+    setMoreOpen(true);
+  };
 
-      <View style={styles.aiSlot}>
+  return (
+    <>
+      <View
+        style={[
+          styles.bar,
+          {
+            backgroundColor: colors.card,
+            borderTopColor: colors.border,
+            paddingBottom: bottomInset,
+            height: 64 + bottomInset,
+          },
+        ]}
+      >
+        {renderTab("index")}
+        {renderTab(fav1)}
+
+        <View style={styles.aiSlot}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Conversar com a IA"
+            onPress={handleAiPress}
+            style={({ pressed }) => [
+              styles.aiButton,
+              {
+                backgroundColor: colors.primary,
+                borderColor: colors.background,
+                transform: [{ scale: pressed ? 0.94 : 1 }],
+                shadowColor: colors.primary,
+              },
+            ]}
+          >
+            <Feather name="zap" size={26} color={colors.primaryForeground} />
+            {unread > 0 ? (
+              <View
+                style={[
+                  styles.badge,
+                  { backgroundColor: colors.expense, borderColor: colors.card },
+                ]}
+              >
+                <Text style={styles.badgeText}>
+                  {unread > 9 ? "9+" : unread}
+                </Text>
+              </View>
+            ) : null}
+          </Pressable>
+          <Text
+            style={[styles.aiLabel, { color: colors.mutedForeground }]}
+            numberOfLines={1}
+          >
+            Assistente
+          </Text>
+        </View>
+
+        {renderTab(fav2)}
+
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Conversar com a IA"
-          onPress={handleAiPress}
-          style={({ pressed }) => [
-            styles.aiButton,
-            {
-              backgroundColor: colors.primary,
-              borderColor: colors.background,
-              transform: [{ scale: pressed ? 0.94 : 1 }],
-              shadowColor: colors.primary,
-            },
-          ]}
+          accessibilityLabel="Abrir todos os módulos"
+          accessibilityState={{ selected: isMoreActive || moreOpen }}
+          onPress={handleMorePress}
+          style={styles.tab}
         >
-          <Feather name="zap" size={26} color={colors.primaryForeground} />
-          {unread > 0 ? (
-            <View
-              style={[
-                styles.badge,
-                { backgroundColor: colors.expense, borderColor: colors.card },
-              ]}
-            >
-              <Text style={styles.badgeText}>
-                {unread > 9 ? "9+" : unread}
-              </Text>
-            </View>
-          ) : null}
+          <View
+            style={[
+              styles.indicator,
+              { backgroundColor: isMoreActive || moreOpen ? colors.primary : "transparent" },
+            ]}
+          />
+          <Ionicons
+            name={isMoreActive || moreOpen ? "grid" : "grid-outline"}
+            size={21}
+            color={isMoreActive || moreOpen ? colors.primary : colors.mutedForeground}
+          />
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.label,
+              {
+                color: isMoreActive || moreOpen ? colors.primary : colors.mutedForeground,
+                fontFamily: isMoreActive || moreOpen ? "Inter_600SemiBold" : "Inter_500Medium",
+              },
+            ]}
+          >
+            Mais
+          </Text>
         </Pressable>
-        <Text
-          style={[styles.aiLabel, { color: colors.mutedForeground }]}
-          numberOfLines={1}
-        >
-          Assistente
-        </Text>
       </View>
 
-      {rightTabs.map(renderTab)}
-    </View>
+      <MoreMenuSheet
+        visible={moreOpen}
+        activeRouteName={currentRouteName}
+        onClose={() => setMoreOpen(false)}
+        onSelectTab={navigateToTab}
+      />
+    </>
   );
 }
 
