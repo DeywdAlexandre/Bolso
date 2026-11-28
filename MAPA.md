@@ -80,8 +80,10 @@ flowchart TD
 *   `transaction/[id].tsx` e `new.tsx`: Detalhe, edição e cadastro de transação (com suporte a parcelamento e seleção de conta).
 *   `recurring/index.tsx`, `new.tsx` e `[id].tsx`: Despesas/receitas fixas que se repetem todo mês.
 *   `fueling/[id].tsx` e `oilchange/[id].tsx`: Registro de abastecimento e troca de óleo para veículos.
-*   `history.tsx`: Extrato financeiro completo com busca textual e filtros de período/conta.
+*   `history.tsx`: Extrato financeiro completo virtualizado (`FlatList`) com busca textual (sem acento), filtro de período/intervalo e filtro por conta.
 *   `analysis.tsx`: "Para onde vai o dinheiro" — Gráficos de rosca e barras mês a mês.
+*   `forecast.tsx`: **Saldo Futuro Projetado (30/60/90 dias)** — Curva de saldo e linha do tempo cruzando faturas futuras, fixos, plantões extras e empréstimos.
+*   `budgets.tsx`: **Orçamentos Mensais** — Tetos de gastos por categoria com barras Verde → Amarelo (≥80%) → Vermelho (≥100%).
 *   `categories.tsx`: Gestão de categorias de receitas e despesas.
 *   `settings.tsx`: Configurações de IA (OpenRouter), modelo ativo, backup/restauração e tema.
 
@@ -95,10 +97,11 @@ Todas as chaves utilizam o prefixo `@prisma/*/v1` (gerenciadas em `lib/storage.t
 | :--- | :--- | :--- |
 | `useTransactionsState` | `@prisma/transactions/v1`<br>`@prisma/categories/v1`<br>`@prisma/recurring/v1` | Transações, categorias e gastos recorrentes. |
 | `useAccountsState` | `@prisma/accounts/v1`<br>`@prisma/transfers/v1`<br>`@prisma/card_imports/v1` | Contas/cartões, transferências e histórico de importações de fatura. |
-| `useVehiclesState` | `@prisma/vehicles/v1`<br>`@prisma/fuelings/v1`<br>`@prisma/oil_changes/v1`<br>`@prisma/vehicle_reminders/v1` | Veículos, abastecimentos, trocas de óleo e lembretes (IPVA, revisão). |
+| `useBudgetsState` | `@prisma/budgets/v1` | Tetos mensais de gastos por categoria. |
+| `useVehiclesState` | `@prisma/vehicles/v1`<br>`@prisma/fuelings/v1`<br>`@prisma/oilchanges/v1`<br>`@prisma/vehicle_reminders/v1` | Veículos, abastecimentos, trocas de óleo e lembretes (IPVA, revisão). |
 | `useLoansState` | `@prisma/loans/v1`<br>`@prisma/loan_contacts/v1`<br>`@prisma/loan_payments/v1` | Empréstimos, contatos de devedores/credores e pagamentos parciais. |
 | `useGoalsState` | `@prisma/goals/v1`<br>`@prisma/goal_deposits/v1` | Metas de economia e histórico de depósitos/aportes. |
-| `useShiftsState` | `@prisma/shifts/v1`<br>`@prisma/shift_rules/v1` | Plantões gerados e regras de escala recorrente. |
+| `useShiftsState` | `@prisma/shifts/v1`<br>`@prisma/shiftrules/v1`<br>`@prisma/shifttemplates/v1`<br>`@prisma/shift_swaps/v1` | Plantões, regras recorrentes, modelos e permutas com colegas. |
 | `useSettings` | `@prisma/settings/v1`<br>`expo-secure-store` | Preferências do app e chave privada da API OpenRouter. |
 
 ---
@@ -113,13 +116,15 @@ lib/ai/
 ├── toolDefinitions.ts   # Schemas JSON das ferramentas expostas ao modelo
 ├── toolTypes.ts         # Tipos TypeScript das chamadas de ferramentas
 └── handlers/            # Execução de ferramentas isolada por domínio:
-    ├── transaction.ts   # add_transaction, list_transactions, get_summary
+    ├── transaction.ts   # add_transaction, list_transactions, get_summary, transfer_between_accounts
     ├── card.ts          # get_card_invoice, summarizeCards
-    ├── vehicle.ts       # get_vehicle_stats, add_fueling
-    ├── loan.ts          # list_loans, add_loan_payment
+    ├── budget.ts        # list_budgets, set_budget, remove_budget, get_cashflow_forecast
+    ├── vehicle.ts       # get_vehicle_stats, add_fueling, add_oil_change
+    ├── loan.ts          # list_loans, add_loan_payment, generate_loan_report
     ├── goal.ts          # list_goals, add_goal_deposit
-    ├── shift.ts         # get_shifts, mark_shift_paid
-    └── briefing.ts      # get_morning_briefing (resumo matinal integrado)
+    ├── shift.ts         # list_shifts, add_shift_rule, add_shift_single, toggle_shift_paid
+    ├── shiftSwap.ts     # list_shift_swaps, add_shift_swap, settle_shift_swap (+ não pagos/atrasados)
+    └── briefing.ts      # get_morning_briefing (briefing matinal com alertas de orçamento, caixa e plantões)
 ```
 
 O `ChatContext` orquestra até **4 rodadas consecutivas** de requisição de ferramentas para responder de forma completa ao usuário.

@@ -1,5 +1,8 @@
 # 📱 Projeto Prisma - Status & Roadmap
 
+> [!NOTE]
+> Documento histórico. O mapa atualizado de arquitetura e backlog oficial estão em [`MAPA.md`](../../MAPA.md) e [`ROADMAP.md`](../../ROADMAP.md).
+
 O **Prisma** é um assistente financeiro pessoal "Offline-First" com inteligência artificial integrada, focado em simplicidade, privacidade e controle total de gastos, veículos e empréstimos.
 
 ---

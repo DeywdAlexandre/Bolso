@@ -1,5 +1,8 @@
 # 🧠 Prisma: Contexto e Regras de Ouro
 
+> [!NOTE]
+> Documento legado. Consulte [`agent.md`](../../agent.md), [`MAPA.md`](../../MAPA.md) e [`ROADMAP.md`](../../ROADMAP.md) na raiz do repositório como fonte oficial atualizada.
+
 Este documento serve como a "memória central" do projeto Prisma. Deve ser lido no início de cada sessão para garantir que o desenvolvimento siga a visão do produto e as regras técnicas já estabelecidas.
 
 ---

@@ -1,5 +1,8 @@
 # 🧠 Guia do Agente: Projeto Prisma
 
+> [!NOTE]
+> Documento histórico consolidado. A fonte oficial atualizada de regras, arquitetura e planos do projeto está em [`agent.md`](agent.md), [`MAPA.md`](MAPA.md) e [`ROADMAP.md`](ROADMAP.md).
+
 Este arquivo serve como o manual definitivo de desenvolvimento, arquitetura e diretrizes de design do **Prisma** (controle financeiro pessoal). Todos os agentes de IA que trabalharem neste projeto devem seguir rigorosamente as regras aqui estabelecidas para garantir a consistência, qualidade e integridade do código.
 
 ---
