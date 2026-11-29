@@ -261,6 +261,17 @@ export function useTransactionsState({ defaultAccountId }: { defaultAccountId?: 
     }
   }, []);
 
+  /** Recarrega transações e fixos do armazenamento (ex.: após a tarefa em segundo plano gravar). */
+  const reloadFromStorage = useCallback(async () => {
+    const [tx, rc] = await Promise.all([
+      loadJson<Transaction[]>(STORAGE_KEYS.transactions, []),
+      loadJson<Recurring[]>(STORAGE_KEYS.recurring, []),
+    ]);
+    setTransactions(tx);
+    recurringRef.current = rc;
+    setRecurring(rc);
+  }, []);
+
   return useMemo(() => ({
     ready,
     transactions,
@@ -280,6 +291,7 @@ export function useTransactionsState({ defaultAccountId }: { defaultAccountId?: 
     removeCategory,
     clearState,
     importState,
+    reloadFromStorage,
   }), [
     ready,
     transactions,
@@ -299,5 +311,6 @@ export function useTransactionsState({ defaultAccountId }: { defaultAccountId?: 
     removeCategory,
     clearState,
     importState,
+    reloadFromStorage,
   ]);
 }

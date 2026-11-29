@@ -1,5 +1,6 @@
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { genId } from "@/lib/format";
+import { reconcileLoanStatuses } from "@/lib/loanStatus";
 import { saveJson, STORAGE_KEYS, loadJson } from "@/lib/storage";
 import type { LoanContact, Loan, LoanPayment, Transaction } from "@/lib/types";
 
@@ -12,6 +13,10 @@ export function useLoansState({ removeTransaction }: UseLoansStateProps) {
   const [loanContacts, setLoanContacts] = useState<LoanContact[]>([]);
   const [loans, setLoans] = useState<Loan[]>([]);
   const [loanPayments, setLoanPayments] = useState<LoanPayment[]>([]);
+  const loansRef = useRef<Loan[]>(loans);
+  loansRef.current = loans;
+  const paymentsRef = useRef<LoanPayment[]>(loanPayments);
+  paymentsRef.current = loanPayments;
 
   // Carregamento inicial do armazenamento local
   useEffect(() => {
@@ -28,6 +33,16 @@ export function useLoansState({ removeTransaction }: UseLoansStateProps) {
       setReady(true);
     })();
   }, []);
+
+  // Status automático: quitado → "completed"; pagamento excluído com saldo → volta a "active".
+  // Também corrige empréstimos antigos que já estavam quitados mas continuavam ativos.
+  useEffect(() => {
+    if (!ready) return;
+    const reconciled = reconcileLoanStatuses(loans, loanPayments);
+    if (!reconciled) return;
+    setLoans(reconciled);
+    void saveJson(STORAGE_KEYS.loans, reconciled);
+  }, [ready, loans, loanPayments]);
 
   const addLoanContact = useCallback(async (input: Omit<LoanContact, "id" | "createdAt">) => {
     const now = new Date().toISOString();
@@ -83,20 +98,23 @@ export function useLoansState({ removeTransaction }: UseLoansStateProps) {
   }, []);
 
   const removeLoan = useCallback(async (id: string) => {
-    let initialTxId: string | undefined;
+    // Lê os vínculos antes de atualizar o estado (o updater do setState pode rodar depois)
+    const initialTxId = loansRef.current.find((l) => l.id === id)?.initialTransactionId;
+    const paymentTxIds = paymentsRef.current
+      .filter((p) => p.loanId === id && p.transactionId)
+      .map((p) => p.transactionId as string);
     setLoans((prev) => {
-      const target = prev.find((l) => l.id === id);
-      initialTxId = target?.initialTransactionId;
       const next = prev.filter((l) => l.id !== id);
       void saveJson(STORAGE_KEYS.loans, next);
       return next;
     });
-    if (initialTxId) await removeTransaction(initialTxId);
     setLoanPayments((prev) => {
       const next = prev.filter((p) => p.loanId !== id);
       void saveJson(STORAGE_KEYS.loanPayments, next);
       return next;
     });
+    if (initialTxId) await removeTransaction(initialTxId);
+    for (const txId of paymentTxIds) await removeTransaction(txId);
   }, [removeTransaction]);
 
   const addLoanPayment = useCallback(async (input: Omit<LoanPayment, "id" | "createdAt">) => {
@@ -111,10 +129,9 @@ export function useLoansState({ removeTransaction }: UseLoansStateProps) {
   }, []);
 
   const removeLoanPayment = useCallback(async (id: string) => {
-    let txToRemoveId: string | undefined;
+    // Lê o vínculo antes de atualizar o estado (o updater do setState pode rodar depois)
+    const txToRemoveId = paymentsRef.current.find((p) => p.id === id)?.transactionId;
     setLoanPayments((prev) => {
-      const target = prev.find((p) => p.id === id);
-      txToRemoveId = target?.transactionId;
       const next = prev.filter((p) => p.id !== id);
       void saveJson(STORAGE_KEYS.loanPayments, next);
       return next;

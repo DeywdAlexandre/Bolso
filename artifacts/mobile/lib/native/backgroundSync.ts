@@ -1,11 +1,9 @@
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 
-import { genId, toIsoDay } from "../format";
-import { computeGoalYields } from "../goalYield";
+import { computeMaintenance } from "../maintenance";
 import { buildNotificationPlan } from "../notificationPlan";
 import { normalizeNotificationSettings } from "../notificationSettings";
 import { syncNotifications } from "../notifications";
-import { isRecurringAppliedInMonth } from "../recurring";
 import { loadJson, saveJson, STORAGE_KEYS } from "../storage";
 import type {
   Account,
@@ -78,53 +76,33 @@ export async function runBackgroundMaintenance(now: Date = new Date()): Promise<
 
   let nextTxs = transactions;
   let nextRec = recurring;
-  let txsChanged = false;
-  let recChanged = false;
 
-  const year = now.getFullYear();
-  const month = now.getMonth();
-  const todayDay = now.getDate();
-  const nowIso = now.toISOString();
+  // Com o app aberto na tela, o próprio app aplica fixos e rendimentos: não gravamos para
+  // não disputar o armazenamento com o estado em memória.
+  const appInForeground = AppState.currentState === "active";
 
-  // 1) Recorrências automáticas vencidas no mês
-  const addedTxs: Transaction[] = [];
-  nextRec = recurring.map((r) => {
-    if (!r.active || !r.autoApply) return r;
-    if (r.dayOfMonth > todayDay) return r;
-    if (isRecurringAppliedInMonth(r, month, year)) return r;
-
-    const lastDay = new Date(year, month + 1, 0).getDate();
-    const clampedDay = Math.min(Math.max(1, r.dayOfMonth), lastDay);
-    const txDate = new Date(year, month, clampedDay, 12, 0, 0).toISOString();
-    addedTxs.push({
-      id: genId(),
-      type: r.type,
-      amount: r.amount,
-      categoryId: r.categoryId,
-      description: r.description,
-      date: txDate,
-      accountId: r.accountId ?? settings?.defaultAccountId,
-      paymentMethod: r.paymentMethod,
-      createdAt: nowIso,
-    });
-    recChanged = true;
-    txsChanged = true;
-    return { ...r, lastApplied: toIsoDay(now) };
-  });
-
-  if (addedTxs.length > 0) {
-    nextTxs = [...addedTxs, ...transactions];
-  }
-  if (txsChanged) await saveJson(STORAGE_KEYS.transactions, nextTxs);
-  if (recChanged) await saveJson(STORAGE_KEYS.recurring, nextRec);
-
-  // 2) Rendimentos pendentes de metas
-  const { goals: updatedGoals, deposits: newYields } = computeGoalYields(goals, now);
-  if (newYields.length > 0) {
-    await Promise.all([
-      saveJson(STORAGE_KEYS.goals, updatedGoals),
-      saveJson(STORAGE_KEYS.goalDeposits, [...newYields, ...goalDeposits]),
-    ]);
+  if (!appInForeground) {
+    // 1) Fixos automáticos vencidos + 2) rendimentos pendentes das metas
+    const m = computeMaintenance(
+      { transactions, recurring, goals, goalDeposits, defaultAccountId: settings?.defaultAccountId },
+      now,
+    );
+    if (m.changed) {
+      const writes: Promise<void>[] = [];
+      if (m.transactions) {
+        nextTxs = m.transactions;
+        writes.push(saveJson(STORAGE_KEYS.transactions, m.transactions));
+      }
+      if (m.recurring) {
+        nextRec = m.recurring;
+        writes.push(saveJson(STORAGE_KEYS.recurring, m.recurring));
+      }
+      if (m.goals) writes.push(saveJson(STORAGE_KEYS.goals, m.goals));
+      if (m.goalDeposits) writes.push(saveJson(STORAGE_KEYS.goalDeposits, m.goalDeposits));
+      await Promise.all(writes);
+      // Avisa o app (se estiver minimizado com dados em memória) para recarregar ao voltar
+      await saveJson(STORAGE_KEYS.bgSyncAt, now.toISOString());
+    }
   }
 
   // 3) Re-agendar notificações locais

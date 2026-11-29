@@ -29,6 +29,8 @@ export const STORAGE_KEYS = {
   transfers: "@prisma/transfers/v1",
   cardImports: "@prisma/card_imports/v1",
   installDismissedAt: "@prisma/install_dismissed_at/v1",
+  /** Gravado pela tarefa em segundo plano quando altera dados (o app recarrega ao voltar). */
+  bgSyncAt: "@prisma/bg_sync_at/v1",
 } as const;
 
 export async function loadJson<T>(key: string, fallback: T): Promise<T> {

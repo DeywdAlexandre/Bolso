@@ -294,6 +294,27 @@ export function AppDataProvider({ children }: { children: React.ReactNode }) {
     return () => sub.remove();
   }, []);
 
+  // Se a tarefa em segundo plano gravou dados enquanto o app estava minimizado, recarrega
+  // o estado em memória ao voltar — senão a próxima gravação sobrescreveria esses dados.
+  const bgSeenRef = useRef<string | null>(null);
+  const reloadTx = txState.reloadFromStorage;
+  const reloadGoals = goalState.reloadFromStorage;
+  useEffect(() => {
+    if (Platform.OS === "web") return;
+    void loadJson<string | null>(STORAGE_KEYS.bgSyncAt, null).then((v) => {
+      if (bgSeenRef.current === null) bgSeenRef.current = v ?? "";
+    });
+  }, []);
+  useEffect(() => {
+    if (resumeTick === 0 || !ready || Platform.OS === "web") return;
+    (async () => {
+      const stamp = (await loadJson<string | null>(STORAGE_KEYS.bgSyncAt, null)) ?? "";
+      if (stamp === bgSeenRef.current) return;
+      bgSeenRef.current = stamp;
+      await Promise.all([reloadTx(), reloadGoals()]);
+    })();
+  }, [resumeTick, ready, reloadTx, reloadGoals]);
+
   // Agendamento das notificações: tudo calculado em lib/notificationPlan.ts
   useEffect(() => {
     if (!ready || !notificationSettingsReady || Platform.OS === "web") return;

@@ -215,6 +215,16 @@ export function useGoalsState({ addTransaction, removeTransaction }: UseGoalsSta
     }
   }, []);
 
+  /** Recarrega metas e depósitos do armazenamento (ex.: após a tarefa em segundo plano gravar). */
+  const reloadFromStorage = useCallback(async () => {
+    const [g, gd] = await Promise.all([
+      loadJson<Goal[]>(STORAGE_KEYS.goals, []),
+      loadJson<GoalDeposit[]>(STORAGE_KEYS.goalDeposits, []),
+    ]);
+    setGoals(g);
+    setGoalDeposits(gd);
+  }, []);
+
   return useMemo(() => ({
     ready,
     goals,
@@ -226,6 +236,7 @@ export function useGoalsState({ addTransaction, removeTransaction }: UseGoalsSta
     removeGoalDeposit,
     clearState,
     importState,
+    reloadFromStorage,
   }), [
     ready,
     goals,
@@ -237,5 +248,6 @@ export function useGoalsState({ addTransaction, removeTransaction }: UseGoalsSta
     removeGoalDeposit,
     clearState,
     importState,
+    reloadFromStorage,
   ]);
 }
